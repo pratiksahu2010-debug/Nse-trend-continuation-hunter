@@ -16,9 +16,12 @@ class Settings(BaseSettings):
     enable_module_b: bool = True
     feed_stale_seconds: int = Field(default=45, ge=10, le=300)
     cooldown_minutes: int = Field(default=30, ge=5, le=240)
+    max_symbols: int = Field(default=60, ge=1, le=100)
 
     @property
     def symbols(self) -> list[str]:
-        return sorted({s.strip().upper() for s in self.watchlist_symbols.split(",") if s.strip()})
+        return sorted({s.strip().upper() for s in self.watchlist_symbols.split(",") if s.strip()})[:self.max_symbols]
 
 settings = Settings()
+if settings.orders_enabled or not settings.signal_only:
+    raise RuntimeError("Safety lock: this application is signal-only; orders must remain disabled.")
