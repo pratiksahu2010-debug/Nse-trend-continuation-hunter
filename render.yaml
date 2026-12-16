@@ -15,8 +15,6 @@ services:
         value: "true"
       - key: ORDERS_ENABLED
         value: "false"
-      - key: TIMEZONE
-        value: Asia/Kolkata
       - key: DATABASE_URL
         sync: false
       - key: UPSTOX_ACCESS_TOKEN
@@ -29,7 +27,3 @@ services:
         sync: false
       - key: MIN_SCORE
         value: "75"
-      - key: ENABLE_MODULE_A
-        value: "true"
-      - key: ENABLE_MODULE_B
-        value: "true"
