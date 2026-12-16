@@ -1,0 +1,75 @@
+from __future__ import annotations
+from dataclasses import dataclass,asdict
+from datetime import datetime
+import pandas as pd
+from app.indicators import calculate
+
+@dataclass
+class Candidate:
+    symbol:str
+    module:str
+    direction:str
+    score:int
+    candle_time:datetime
+    reference_entry:float
+    underlying_stop:float
+    target1:float
+    target2:float
+    adx:float
+    rvol:float
+    ema9:float
+    ema21:float
+    vwap:float
+    context15:str
+    reasons:list[str]
+    def payload(self): return asdict(self)
+
+def _context15(df):
+    z=df.set_index("start").resample("15min",label="left",closed="left").agg(
+      open=("open","first"),high=("high","max"),low=("low","min"),
+      close=("close","last"),volume=("volume","sum"),n=("close","count"))
+    z=z[z.n==3].dropna()
+    if len(z)<22:return "INSUFFICIENT"
+    e=z.close.ewm(span=21,adjust=False).mean()
+    if z.close.iloc[-1]>e.iloc[-1] and e.iloc[-1]>=e.iloc[-2]:return "BULL"
+    if z.close.iloc[-1]<e.iloc[-1] and e.iloc[-1]<=e.iloc[-2]:return "BEAR"
+    return "NEUTRAL"
+
+def evaluate(df:pd.DataFrame,symbol:str,min_score:int=75):
+    if len(df)<90:return []
+    x=calculate(df).dropna()
+    if len(x)<30:return []
+    r=x.iloc[-1]; p=x.iloc[-2]; ctx=_context15(df)
+    if ctx=="INSUFFICIENT" or r.atr<=0 or r.adx<20 or r.rvol<1.0:return []
+    prior_hi=float(x.high.iloc[-4:-1].max()); prior_lo=float(x.low.iloc[-4:-1].min())
+    bull=(r.ema9>r.ema21 and r.ema21>p.ema21 and r.close>r.vwap and r.di_plus>r.di_minus)
+    bear=(r.ema9<r.ema21 and r.ema21<p.ema21 and r.close<r.vwap and r.di_minus>r.di_plus)
+    body=abs(r.close-r.open)/max(float(r.high-r.low),1e-9)
+    ext=abs(r.close-r.ema9)/r.atr
+    out=[]
+    for side,trend,breakout,ctx_ok in (
+      ("CALL",bull,r.close>prior_hi,ctx in ("BULL","NEUTRAL")),
+      ("PUT",bear,r.close<prior_lo,ctx in ("BEAR","NEUTRAL"))):
+        if not (trend and breakout and ctx_ok and body>=.45 and ext<=1.8):continue
+        score=20+(15 if ctx in ("BULL","BEAR") else 7)+10+10+15+10+5
+        score+=5 if r.adx>=25 else 0
+        score+=3 if r.adx>p.adx else 0
+        score+=5 if r.rvol>=1.3 else 0
+        score+=5 if body>=.65 else 0
+        score=min(score,100)
+        if score<min_score:continue
+        if side=="CALL":
+            stop=min(float(r.low),float(r.close-1.2*r.atr)); risk=float(r.close-stop)
+            if risk<=0:continue
+            t1,t2=float(r.close+risk),float(r.close+2*risk)
+        else:
+            stop=max(float(r.high),float(r.close+1.2*r.atr)); risk=float(stop-r.close)
+            if risk<=0:continue
+            t1,t2=float(r.close-risk),float(r.close-2*risk)
+        out.append(Candidate(symbol,"A_TREND_CONTINUATION",side,int(score),
+          pd.Timestamp(r.name).to_pydatetime(),float(r.close),stop,t1,t2,float(r.adx),
+          float(r.rvol),float(r.ema9),float(r.ema21),float(r.vwap),ctx,
+          ["EMA9/21 directional alignment","EMA21 slope confirmed","VWAP aligned",
+           "DI direction confirmed","fresh close beyond prior 3-bar continuation level",
+           "no EMA pullback requirement",f"15m context {ctx}",f"RVOL {r.rvol:.2f}"]))
+    return out
