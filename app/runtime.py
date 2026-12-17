@@ -36,43 +36,57 @@ class MarketRuntime:
         self.started = False
 
     async def start(self) -> None:
-        if settings.database_url and settings.telegram_bot_token and settings.telegram_chat_id:
-            self.alert_worker = asyncio.create_task(alert_retry_loop(), name="telegram-alert-retry")
         if not (settings.database_url and settings.upstox_access_token and settings.symbols):
-            logger.warning("Market ingestion disabled: DATABASE_URL, UPSTOX_ACCESS_TOKEN and WATCHLIST_SYMBOLS are all required")
+            logger.warning(
+                "Market ingestion disabled: DATABASE_URL, UPSTOX_ACCESS_TOKEN and WATCHLIST_SYMBOLS are required"
+            )
+            if settings.app_env.strip().lower() == "production":
+                raise RuntimeError("Production market ingestion cannot start with incomplete configuration.")
             return
+
         resolved, self.unresolved = await resolve_symbols(settings.symbols)
         if not resolved:
-            logger.error("Market ingestion not started: no watchlist instruments resolved")
-            return
+            raise RuntimeError("Market ingestion not started: no watchlist instruments resolved")
         self.resolved_count = len(resolved)
         self.symbol_by_key = {key: symbol for symbol, key in resolved.items()}
+
         self.history_counts = await warmup_history(
             settings.upstox_access_token, list(resolved.values()), insert_candle
         )
+        insufficient = {
+            key: count for key, count in self.history_counts.items() if count < 90
+        }
+        if insufficient and settings.app_env.strip().lower() == "production":
+            raise RuntimeError(
+                "Production warm-up incomplete; fewer than 90 completed 5m candles for: "
+                + ", ".join(sorted(insufficient))
+            )
+
         loop = asyncio.get_running_loop()
 
         def reset_after_gap(key):
             with self._seq_lock:
                 barrier = self._tick_seq.get(key, 0)
+
             def reset():
                 self._drop_before[key] = max(self._drop_before.get(key, 0), barrier)
                 self.builder.reset(key)
+
             loop.call_soon_threadsafe(reset)
 
         def enqueue_minute(key, minute):
             with self._seq_lock:
                 seq = self._tick_seq.get(key, 0) + 1
                 self._tick_seq[key] = seq
+
             def put():
                 try:
                     self.queue.put_nowait((key, minute, seq))
                 except asyncio.QueueFull:
-                    # Discard every queued pre-gap tick for this symbol before
-                    # accepting a fresh cumulative-volume baseline.
                     self._drop_before[key] = max(self._drop_before.get(key, 0), seq)
                     self.builder.reset(key)
                     logger.error("Market tick queue full; invalidated buffered ticks for %s", key)
+
             loop.call_soon_threadsafe(put)
 
         self.streamer = UpstoxMarketStreamer(
@@ -82,11 +96,19 @@ class MarketRuntime:
             on_gap=reset_after_gap,
         )
         self.worker = asyncio.create_task(self._consume(), name="market-candle-persistence")
-        await self.streamer.start()
+        self.streamer.start()
+        self.alert_worker = asyncio.create_task(alert_retry_loop(), name="telegram-alert-retry")
+
+        # Do not mark the runtime started merely because a connection task exists.
+        deadline = asyncio.get_running_loop().time() + 30.0
+        while not self.streamer.connected and asyncio.get_running_loop().time() < deadline:
+            await asyncio.sleep(0.25)
+        if not self.streamer.connected:
+            await self.stop()
+            raise RuntimeError("Upstox V3 WebSocket did not connect within 30 seconds.")
+
         self.started = True
-        if settings.telegram_bot_token and settings.telegram_chat_id and self.alert_worker is None:
-            self.alert_worker = asyncio.create_task(alert_retry_loop(), name="telegram-alert-retry")
-        logger.info("Market ingestion started for %d resolved instruments", self.resolved_count)
+        logger.info("Market ingestion connected for %d resolved instruments", self.resolved_count)
 
     async def _consume(self) -> None:
         while True:
