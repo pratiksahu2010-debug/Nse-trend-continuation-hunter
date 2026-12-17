@@ -95,3 +95,14 @@ def test_combined_portfolio_does_not_double_count_overlapping_module_events():
     selected = build_combined_portfolio(trades)
     assert len(selected) == 2
     assert selected[0]["module"] == "B"
+
+ 
+def test_prepare_symbol_frame_rejects_timezone_naive_timestamp():
+    data = pd.DataFrame([{
+        "symbol": "RELIANCE", "start": "2026-12-17T09:15:00",
+        "open": 100.0, "high": 101.0, "low": 99.0,
+        "close": 100.5, "volume": 1000
+    }])
+    valid, rejected = prepare_symbol_frame(data)
+    assert valid.empty
+    assert rejected == 1
