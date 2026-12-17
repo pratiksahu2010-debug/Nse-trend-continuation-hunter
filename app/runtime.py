@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 from datetime import datetime, timezone
 
 from app.config import settings
@@ -26,6 +27,9 @@ class MarketRuntime:
         self.alert_worker: asyncio.Task | None = None
         self.symbol_by_key: dict[str, str] = {}
         self.last_tick_at: dict[str, datetime] = {}
+        self._tick_seq: dict[str, int] = {}
+        self._drop_before: dict[str, int] = {}
+        self._seq_lock = threading.Lock()
         self.resolved_count = 0
         self.history_counts: dict[str, int] = {}
         self.unresolved: list[str] = []
@@ -49,16 +53,26 @@ class MarketRuntime:
         loop = asyncio.get_running_loop()
 
         def reset_after_gap(key):
-            loop.call_soon_threadsafe(self.builder.reset, key)
+            with self._seq_lock:
+                barrier = self._tick_seq.get(key, 0)
+            def reset():
+                self._drop_before[key] = max(self._drop_before.get(key, 0), barrier)
+                self.builder.reset(key)
+            loop.call_soon_threadsafe(reset)
 
         def enqueue_tick(key, tick):
+            with self._seq_lock:
+                seq = self._tick_seq.get(key, 0) + 1
+                self._tick_seq[key] = seq
             def put():
                 try:
-                    self.queue.put_nowait((key, tick))
+                    self.queue.put_nowait((key, tick, seq))
                 except asyncio.QueueFull:
-                    # A dropped tick invalidates both volume delta and partial bars.
+                    # Discard every queued pre-gap tick for this symbol before
+                    # accepting a fresh cumulative-volume baseline.
+                    self._drop_before[key] = max(self._drop_before.get(key, 0), seq)
                     self.builder.reset(key)
-                    logger.error("Market tick queue full; reset partial candles for %s", key)
+                    logger.error("Market tick queue full; invalidated buffered ticks for %s", key)
             loop.call_soon_threadsafe(put)
 
         self.streamer = UpstoxMarketStreamer(
@@ -76,8 +90,11 @@ class MarketRuntime:
 
     async def _consume(self) -> None:
         while True:
-            key, (ltp, ltt_ms, vtt) = await self.queue.get()
+            key, (ltp, ltt_ms, vtt), seq = await self.queue.get()
             try:
+                if seq <= self._drop_before.get(key, 0):
+                    self.builder.reset(key)
+                    continue
                 self.last_tick_at[key] = datetime.now(timezone.utc)
                 for candle in self.builder.on_tick(key, ltp, ltt_ms, vtt):
                     await insert_candle(candle)
@@ -112,6 +129,7 @@ class MarketRuntime:
         )
         return {
             "feed_started": self.started,
+            "websocket_connected": bool(self.streamer and self.streamer.connected),
             "resolved_instruments": self.resolved_count,
             "historical_warmed_instruments": sum(1 for n in self.history_counts.values() if n >= 90),
             "historical_candle_counts": self.history_counts,
