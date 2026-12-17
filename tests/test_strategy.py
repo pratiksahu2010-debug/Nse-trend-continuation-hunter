@@ -17,3 +17,15 @@ def test_engines_return_lists():
     d=frame()
     assert isinstance(evaluate(d,"NSE_EQ|TEST"),list)
     assert isinstance(evaluate_consolidation(d,"NSE_EQ|TEST"),list)
+
+
+def test_candidate_payload_is_json_serializable():
+    import json
+    from app.strategy import Candidate
+    candidate = Candidate(
+        "RELIANCE", "A_TREND_CONTINUATION", "CALL", 80,
+        datetime(2026,1,1,tzinfo=timezone.utc), 100.0, 98.0, 102.0, 104.0,
+        25.0, 1.4, 100.0, 99.0, 99.5, "BULL", ["test"]
+    )
+    encoded = json.dumps(candidate.payload())
+    assert "2026-01-01T00:00:00+00:00" in encoded
