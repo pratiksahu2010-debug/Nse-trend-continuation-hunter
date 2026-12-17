@@ -39,6 +39,6 @@ def evaluate_consolidation(df:pd.DataFrame,symbol:str,min_score:int=75):
         stop=max(top,float(r.close+1.2*r.atr)); risk=float(stop-r.close)
         t1,t2=float(r.close-risk),float(r.close-2*risk)
     if risk<=0:return []
-    return [Candidate(symbol,"B_CONSOLIDATION_BREAKOUT",direction,score,pd.Timestamp(r.name).to_pydatetime(),
+    return [Candidate(symbol,"B_CONSOLIDATION_BREAKOUT",direction,score,pd.Timestamp(r.start).to_pydatetime(),
       float(r.close),stop,t1,t2,float(r.adx),float(r.rvol),float(r.ema9),float(r.ema21),float(r.vwap),ctx,
       [f"{n}-bar compact range", "confirmed close outside consolidation", "EMA/VWAP/DI aligned",f"RVOL {r.rvol:.2f}"])]
