@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+import math
 
 
 @dataclass(frozen=True)
@@ -42,20 +43,37 @@ def extract_minute_candle(instrument_key: str, feed: dict) -> MinuteCandle | Non
         if not isinstance(row, dict) or row.get("interval") != "I1":
             continue
         try:
-            stamp = int(float(row["ts"]))
-        except (KeyError, TypeError, ValueError, OverflowError):
+            raw_stamp = row["ts"]
+            try:
+                stamp = int(float(raw_stamp))
+                seconds = stamp / 1000 if abs(stamp) >= 100_000_000_000 else stamp
+                start = datetime.fromtimestamp(seconds, tz=timezone.utc)
+            except (TypeError, ValueError, OverflowError, OSError):
+                start = datetime.fromisoformat(str(raw_stamp).replace("Z", "+00:00"))
+                if start.tzinfo is None:
+                    continue
+                start = start.astimezone(timezone.utc)
+            if start.second or start.microsecond:
+                continue
+            start = start.replace(second=0, microsecond=0)
+            stamp = int(start.timestamp() * 1000)
+        except (KeyError, TypeError, ValueError, OverflowError, OSError):
             continue
-        candidates.append((stamp, row))
+        candidates.append((stamp, row, start))
     if not candidates:
         return None
-    stamp, row = max(candidates, key=lambda item: item[0])
+    stamp, row, start = max(candidates, key=lambda item: item[0])
     try:
-        start = datetime.fromtimestamp(stamp / 1000, tz=timezone.utc).replace(second=0, microsecond=0)
         o, h, low, close = (float(row[k]) for k in ("open", "high", "low", "close"))
-        volume = int(row["vol"])
-    except (KeyError, TypeError, ValueError, OverflowError, OSError):
+        raw_volume = float(row["vol"])
+        if not math.isfinite(raw_volume) or not raw_volume.is_integer():
+            return None
+        volume = int(raw_volume)
+    except (KeyError, TypeError, ValueError, OverflowError):
         return None
-    if min(o, h, low, close) <= 0 or volume < 0 or h < max(o, close, low) or low > min(o, close, h):
+    if (not all(math.isfinite(v) for v in (o, h, low, close))
+            or min(o, h, low, close) <= 0 or volume < 0
+            or h < max(o, close, low) or low > min(o, close, h)):
         return None
     return MinuteCandle(instrument_key, start, o, h, low, close, volume)
 
