@@ -98,6 +98,10 @@ def run_backtest(data: pd.DataFrame, cost_bps: float = 10.0,
         raise ValueError("Missing CSV columns: " + ", ".join(sorted(missing)))
     if not 0.5 <= train_fraction < 1.0:
         raise ValueError("train_fraction must be in [0.5, 1)")
+    if cost_bps < 0:
+        raise ValueError("cost_bps cannot be negative")
+    if max_hold_bars < 1:
+        raise ValueError("max_hold_bars must be at least 1")
     all_trades: list[dict] = []
     for symbol, raw in data.groupby("symbol", sort=True):
         frame = raw.copy()
@@ -158,6 +162,8 @@ def main() -> None:
     parser.add_argument("--max-hold-bars", type=int, default=24)
     parser.add_argument("--output", type=Path, default=Path("backtest_results.json"))
     args = parser.parse_args()
+    if args.cost_bps < 0 or args.max_hold_bars < 1:
+        parser.error("--cost-bps must be non-negative and --max-hold-bars must be positive")
     data = pd.read_csv(args.csv)
     trades = run_backtest(data, args.cost_bps, args.max_hold_bars)
     report = {
