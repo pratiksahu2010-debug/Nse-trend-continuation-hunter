@@ -40,3 +40,12 @@ def test_backtest_marks_session_end_instead_of_holding_overnight():
     assert trade is not None
     assert trade["exit_reason"] == "SESSION_END"
     assert trade["exit"] == 100.5
+
+ 
+def test_backtest_rejects_missing_next_bar_and_stale_signal_entry():
+    signal = candidate()
+    gap = pd.DataFrame([{
+        "start": datetime(2026, 12, 17, 4, 10, tzinfo=timezone.utc),
+        "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.5, "volume": 1000
+    }])
+    assert simulate_candidate(signal, gap) is None
