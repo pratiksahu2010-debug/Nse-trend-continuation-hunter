@@ -41,11 +41,8 @@ def evaluate_consolidation(df:pd.DataFrame,symbol:str,min_score:int=75):
     elif _trend_established(z,"PUT") and r.close<bottom and r.ema9<r.ema21 and r.ema21<p.ema21 and r.close<r.vwap and r.di_minus>r.di_plus and ctx in ("BEAR","NEUTRAL"):
         direction="PUT"
     if not direction or body<.5 or abs(r.close-r.ema9)/r.atr>1.8:return []
-    score=20+(15 if ctx in ("BULL","BEAR") else 7)+10+10+15+10+5
-    score+=5 if r.adx>=25 else 0
-    score+=5 if r.rvol>=1.3 else 0
-    score+=5 if body>=.65 else 0
-    score=min(int(score),100)
+    from app.strategy import _score_continuation
+    score=_score_continuation(r,p,direction,ctx,body)
     if score<min_score:return []
     if direction=="CALL":
         stop=min(bottom,float(r.close-1.2*r.atr)); risk=float(r.close-stop)
