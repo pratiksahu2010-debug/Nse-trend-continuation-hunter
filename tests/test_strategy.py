@@ -1,6 +1,6 @@
 from datetime import datetime,timedelta,timezone
 import pandas as pd
-from app.strategy import evaluate, _fresh_breakout, _context15
+from app.strategy import evaluate, _fresh_breakout, _context15, _score_continuation
 from app.consolidation import evaluate_consolidation, _trend_established
 
 def frame(n=120):
@@ -63,3 +63,16 @@ def test_15m_context_rejects_a_bucket_with_a_missing_5m_bar():
     assert _context15(data) == "BULL"
     broken = data.drop(index=0).reset_index(drop=True)
     assert _context15(broken) == "INSUFFICIENT"
+
+
+def test_dynamic_quality_score_makes_minimum_threshold_meaningful():
+    from types import SimpleNamespace
+    weak = SimpleNamespace(adx=20.5, rvol=1.05, close=100.8, ema9=100.0, atr=1.0)
+    weak_prev = SimpleNamespace(adx=21.0)
+    strong = SimpleNamespace(adx=32.0, rvol=2.0, close=100.5, ema9=100.0, atr=1.0)
+    strong_prev = SimpleNamespace(adx=28.0)
+    weak_score = _score_continuation(weak, weak_prev, "CALL", "NEUTRAL", 0.50)
+    strong_score = _score_continuation(strong, strong_prev, "CALL", "BULL", 0.85)
+    assert weak_score < 75
+    assert strong_score >= 75
+    assert strong_score > weak_score
