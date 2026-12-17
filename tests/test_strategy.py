@@ -1,6 +1,6 @@
 from datetime import datetime,timedelta,timezone
 import pandas as pd
-from app.strategy import evaluate, _fresh_breakout
+from app.strategy import evaluate, _fresh_breakout, _context15
 from app.consolidation import evaluate_consolidation, _trend_established
 
 def frame(n=120):
@@ -56,3 +56,10 @@ def test_module_b_requires_pre_existing_directional_trend():
     weak.loc[weak.index[-2:], "ema9"] = [99,99]
     assert _trend_established(bullish,"CALL")
     assert not _trend_established(weak,"CALL")
+
+ 
+def test_15m_context_rejects_a_bucket_with_a_missing_5m_bar():
+    data = frame(66)
+    assert _context15(data) == "BULL"
+    broken = data.drop(index=0).reset_index(drop=True)
+    assert _context15(broken) == "INSUFFICIENT"
