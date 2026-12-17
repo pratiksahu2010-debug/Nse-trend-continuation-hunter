@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
@@ -39,7 +39,7 @@ def parse_historical_candles(payload: dict, instrument_key: str, now: datetime |
         try:
             start = datetime.fromisoformat(str(row[0]).replace("Z", "+00:00"))
             if start.tzinfo is None:
-                start = start.replace(tzinfo=ZoneInfo("Asia/Kolkata"))
+                continue
             start = start.astimezone(timezone.utc)
             o, h, low, close = [float(row[i]) for i in range(1, 5)]
             raw_volume = float(row[5])
@@ -50,7 +50,10 @@ def parse_historical_candles(payload: dict, instrument_key: str, now: datetime |
             continue
         if start + timedelta(minutes=5) > now:
             continue
-        if start.second or start.microsecond or start.minute % 5:
+        local = start.astimezone(ZoneInfo("Asia/Kolkata"))
+        if (start.second or start.microsecond or start.minute % 5
+                or local.weekday() >= 5
+                or not (time(9, 15) <= local.time() <= time(15, 25))):
             continue
         if (not all(math.isfinite(v) for v in (o, h, low, close))
                 or min(o, h, low, close) <= 0 or volume < 0
