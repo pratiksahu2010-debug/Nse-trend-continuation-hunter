@@ -25,3 +25,15 @@ Strategy calculations, separate A/B evaluators, indicator calculations, database
 
 ## Endpoints
 GET /ping is health-only. GET /health reports configuration presence only. No secrets are returned.
+
+
+## Chronological research backtest
+Export 5-minute underlying candles to CSV with columns:
+`symbol,start,open,high,low,close,volume` (timestamps should include timezone information).
+Run:
+
+```bash
+python -m app.backtest candles.csv --cost-bps 10 --max-hold-bars 24 --output results.json
+```
+
+The replay evaluates only information available through each completed candle, enters at the next candle open, applies a conservative stop-first rule when stop and target are both touched in one bar, and reports Module A/B separately plus per-symbol results, MAE/MFE and net R. The final 30% of each symbol's chronology is the test segment; the first 70% is reserved as warm-up/training history and is not counted as test trades. This is an underlying-only proxy, not an option-premium backtest. The default 10 bps is an explicit editable cost assumption, not a claim about actual fills. Use clean, exchange-session-aligned historical data and realistic instrument-specific costs before interpreting results.
