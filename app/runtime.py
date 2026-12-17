@@ -1,0 +1,102 @@
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import datetime, timezone
+
+from app.config import settings
+from app.database import insert_candle
+from app.instruments import resolve_symbols
+from app.streamer import UpstoxMarketStreamer
+from app.upstox_feed import ClosedFiveMinuteBuilder
+
+logger = logging.getLogger(__name__)
+
+
+class MarketRuntime:
+    """Live feed -> bounded queue -> closed 5m OHLCV -> Neon persistence.
+
+    This stage intentionally does not evaluate strategies or send alerts yet.
+    """
+
+    def __init__(self):
+        self.queue: asyncio.Queue = asyncio.Queue(maxsize=10000)
+        self.builder = ClosedFiveMinuteBuilder()
+        self.streamer: UpstoxMarketStreamer | None = None
+        self.worker: asyncio.Task | None = None
+        self.last_tick_at: dict[str, datetime] = {}
+        self.resolved_count = 0
+        self.unresolved: list[str] = []
+        self.started = False
+
+    async def start(self) -> None:
+        if not (settings.database_url and settings.upstox_access_token and settings.symbols):
+            logger.warning("Market ingestion disabled: DATABASE_URL, UPSTOX_ACCESS_TOKEN and WATCHLIST_SYMBOLS are all required")
+            return
+        resolved, self.unresolved = await resolve_symbols(settings.symbols)
+        if not resolved:
+            logger.error("Market ingestion not started: no watchlist instruments resolved")
+            return
+        self.resolved_count = len(resolved)
+        loop = asyncio.get_running_loop()
+
+        def enqueue_tick(key, tick):
+            def put():
+                try:
+                    self.queue.put_nowait((key, tick))
+                except asyncio.QueueFull:
+                    # A dropped tick invalidates both volume delta and partial bars.
+                    self.builder.reset(key)
+                    logger.error("Market tick queue full; reset partial candles for %s", key)
+            loop.call_soon_threadsafe(put)
+
+        self.streamer = UpstoxMarketStreamer(
+            settings.upstox_access_token,
+            list(resolved.values()),
+            enqueue_tick,
+            on_gap=self.builder.reset,
+        )
+        self.worker = asyncio.create_task(self._consume(), name="market-candle-persistence")
+        await self.streamer.start()
+        self.started = True
+        logger.info("Market ingestion started for %d resolved instruments; alerts are not wired in this stage", self.resolved_count)
+
+    async def _consume(self) -> None:
+        while True:
+            key, (ltp, ltt_ms, vtt) = await self.queue.get()
+            try:
+                self.last_tick_at[key] = datetime.now(timezone.utc)
+                for candle in self.builder.on_tick(key, ltp, ltt_ms, vtt):
+                    await insert_candle(candle)
+                    logger.info("Persisted closed 5m candle %s %s", key, candle.start.isoformat())
+            except Exception:
+                logger.exception("Failed to process/persist market data for %s", key)
+                self.builder.reset(key)
+            finally:
+                self.queue.task_done()
+
+    async def stop(self) -> None:
+        if self.streamer:
+            await self.streamer.stop()
+        if self.worker:
+            self.worker.cancel()
+            try:
+                await self.worker
+            except asyncio.CancelledError:
+                pass
+        self.started = False
+
+    def health(self) -> dict:
+        now = datetime.now(timezone.utc)
+        fresh = sum(
+            1 for value in self.last_tick_at.values()
+            if (now - value).total_seconds() <= settings.feed_stale_seconds
+        )
+        return {
+            "feed_started": self.started,
+            "resolved_instruments": self.resolved_count,
+            "unresolved_symbols": self.unresolved,
+            "fresh_instruments": fresh,
+            "queued_ticks": self.queue.qsize(),
+            "last_tick_utc": max(self.last_tick_at.values()).isoformat() if self.last_tick_at else None,
+        }
