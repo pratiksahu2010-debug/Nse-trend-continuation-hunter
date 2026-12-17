@@ -1,7 +1,7 @@
 from datetime import datetime,timedelta,timezone
 import pandas as pd
-from app.strategy import evaluate
-from app.consolidation import evaluate_consolidation
+from app.strategy import evaluate, _fresh_breakout
+from app.consolidation import evaluate_consolidation, _trend_established
 
 def frame(n=120):
     t=datetime(2026,1,1,tzinfo=timezone.utc); rows=[]
@@ -29,3 +29,30 @@ def test_candidate_payload_is_json_serializable():
     )
     encoded = json.dumps(candidate.payload())
     assert "2026-01-01T00:00:00+00:00" in encoded
+
+
+def test_module_a_requires_fresh_break_not_repeated_leg_extension():
+    fresh = pd.DataFrame({
+        "high":[10,11,12,12.5,14],
+        "low":[9,10,11,11.5,12],
+        "close":[9.5,10.5,11.5,11.8,13.5],
+    })
+    repeated = pd.DataFrame({
+        "high":[10,11,12,13,14],
+        "low":[9,10,11,12,13],
+        "close":[9.5,10.5,12.5,13.2,13.8],
+    })
+    assert _fresh_breakout(fresh,"CALL")
+    assert not _fresh_breakout(repeated,"CALL")
+
+
+def test_module_b_requires_pre_existing_directional_trend():
+    bullish = pd.DataFrame({
+        "ema9":[101,102,103],"ema21":[100,100.5,101],
+        "close":[102,103,104],"vwap":[100,101,102],
+        "di_plus":[25,27,29],"di_minus":[15,14,13],"adx":[20,21,22],
+    })
+    weak = bullish.copy()
+    weak.loc[weak.index[-2:], "ema9"] = [99,99]
+    assert _trend_established(bullish,"CALL")
+    assert not _trend_established(weak,"CALL")
