@@ -76,3 +76,24 @@ def test_dynamic_quality_score_makes_minimum_threshold_meaningful():
     assert weak_score < 75
     assert strong_score >= 75
     assert strong_score > weak_score
+
+
+def test_live_recent_window_rejects_missing_intraday_bar():
+    from app.engine import _recent_window_is_contiguous
+    base = datetime(2026, 12, 17, 3, 45, tzinfo=timezone.utc)
+    good = [{"candle_start": base + timedelta(minutes=5 * i)} for i in range(5)]
+    assert _recent_window_is_contiguous(good, required_bars=5)
+    broken = good.copy()
+    broken[2] = {"candle_start": base + timedelta(minutes=15)}
+    assert not _recent_window_is_contiguous(broken, required_bars=5)
+
+
+def test_live_recent_window_rejects_timezone_naive_and_off_session_bars():
+    from app.engine import _recent_window_is_contiguous
+    base = datetime(2026, 12, 17, 3, 45, tzinfo=timezone.utc)
+    naive = [{"candle_start": base + timedelta(minutes=5 * i)} for i in range(4)]
+    naive.append({"candle_start": datetime(2026, 12, 17, 4, 5)})
+    assert not _recent_window_is_contiguous(naive, required_bars=5)
+    outside = [{"candle_start": base + timedelta(minutes=5 * i)} for i in range(4)]
+    outside.append({"candle_start": datetime(2026, 12, 17, 10, 0, tzinfo=timezone.utc)})
+    assert not _recent_window_is_contiguous(outside, required_bars=5)
