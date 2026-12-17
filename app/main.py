@@ -44,8 +44,8 @@ async def health():
         "signal_only": True,
         "orders_enabled": False,
         "market_ingestion": runtime.health(),
-        "strategy_engine_enabled": False,
-        "telegram_alerts_enabled": False,
+        "strategy_engine_enabled": runtime.started,
+        "telegram_alerts_enabled": bool(settings.telegram_bot_token and settings.telegram_chat_id),
     }
 
 
