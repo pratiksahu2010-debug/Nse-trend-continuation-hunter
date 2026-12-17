@@ -29,13 +29,49 @@ def _fresh_closed_candle(candle_start, now=None) -> bool:
     return -5 <= age <= settings.feed_stale_seconds
 
 
+def _recent_window_is_contiguous(rows, required_bars: int = 90) -> bool:
+    """Fail closed on missing/off-session 5m bars within the strategy lookback.
+
+    Overnight and weekend boundaries are allowed; missing bars within a
+    regular NSE session are not.
+    """
+    if len(rows) < required_bars:
+        return False
+    subset = rows[-required_bars:]
+    starts = []
+    for row in subset:
+        value = row["candle_start"]
+        if not isinstance(value, datetime) or value.tzinfo is None:
+            return False
+        local = value.astimezone(IST)
+        if local.weekday() >= 5 or local.minute % 5 or local.second or local.microsecond:
+            return False
+        if not (time(9, 15) <= local.time() <= time(15, 25)):
+            return False
+        starts.append(local)
+
+    for previous, current in zip(starts, starts[1:]):
+        if previous.date() == current.date() and current - previous != timedelta(minutes=5):
+            return False
+        if current <= previous:
+            return False
+    return True
+
+
 async def process_closed_candle(instrument_key: str, symbol: str, candle) -> int:
-    """Evaluate A/B once per newly persisted closed 5m candle."""
+    """Evaluate A/B once per fresh, newly persisted, contiguous closed 5m candle."""
     if not _inside_signal_window(candle.start) or not _fresh_closed_candle(candle.start):
         return 0
     rows = await recent_candles(instrument_key, limit=220)
-    if len(rows) < 90:
+    if len(rows) < 90 or rows[-1]["candle_start"] != candle.start:
         return 0
+    if not _recent_window_is_contiguous(rows, required_bars=90):
+        logger.warning(
+            "Skipping strategy evaluation for %s: recent 90-bar window has an intraday gap or invalid timestamp",
+            symbol,
+        )
+        return 0
+
     frame = pd.DataFrame([dict(row) for row in rows]).rename(columns={"candle_start": "start"})
     candidates: list[Candidate] = []
     if settings.enable_module_a:
@@ -47,8 +83,10 @@ async def process_closed_candle(instrument_key: str, symbol: str, candle) -> int
         signal_id = await insert_signal(candidate, instrument_key=instrument_key)
         if signal_id is not None:
             created += 1
-            logger.info("Signal persisted id=%s %s %s %s score=%d",
-                        signal_id, symbol, candidate.module, candidate.direction, candidate.score)
+            logger.info(
+                "Signal persisted id=%s %s %s %s score=%d",
+                signal_id, symbol, candidate.module, candidate.direction, candidate.score,
+            )
     return created
 
 
