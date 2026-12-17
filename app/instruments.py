@@ -28,6 +28,13 @@ INDEX_FUTURE_ALIASES = {
 }
 
 
+def decode_master_payload(raw: bytes) -> list[dict]:
+    """Decode plain JSON or the official gzip-compressed instrument master."""
+    if raw[:2] == bytes((0x1F, 0x8B)):
+        raw = gzip.decompress(raw)
+    return _rows(json.loads(raw))
+
+
 def _rows(payload: Any) -> list[dict]:
     if isinstance(payload, list):
         return [x for x in payload if isinstance(x, dict)]
@@ -94,10 +101,7 @@ async def load_nse_instruments(url: str = NSE_BOD_URL) -> list[dict]:
         response = await client.get(url, headers={"Accept": "application/json"})
         response.raise_for_status()
         raw = response.content
-    # Correct gzip magic-byte check (0x1f, 0x8b), not the literal characters '\\x1f\\x8b'.
-    if raw[:2] == bytes((0x1F, 0x8B)):
-        raw = gzip.decompress(raw)
-    return _rows(json.loads(raw))
+    return decode_master_payload(raw)
     
     
 async def resolve_symbols(symbols: list[str]) -> tuple[dict[str, str], list[str]]:
