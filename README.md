@@ -37,3 +37,9 @@ python -m app.backtest candles.csv --cost-bps 10 --max-hold-bars 24 --output res
 ```
 
 The replay evaluates only information available through each completed candle, enters at the next candle open, applies a conservative stop-first rule when stop and target are both touched in one bar, and reports Module A/B separately plus per-symbol results, MAE/MFE and net R. The final 30% of each symbol's chronology is the test segment; the first 70% is reserved as warm-up/training history and is not counted as test trades. This is an underlying-only proxy, not an option-premium backtest. The default 10 bps is an explicit editable cost assumption, not a claim about actual fills. Use clean, exchange-session-aligned historical data and realistic instrument-specific costs before interpreting results.
+
+### Backtest data-quality and portfolio rules
+- Input timestamps must be timezone-aware and represent regular NSE 5-minute candle starts (09:15 through 15:25 IST, weekdays). Invalid OHLCV rows and out-of-session rows are rejected.
+- Signals are skipped if the recent 90-bar window contains an intraday 5-minute data gap. A simulated open trade exits at the previous completed close if a gap appears while it is active; positions do not carry across sessions.
+- Module A and Module B results are reported independently. The combined portfolio permits only one open position per underlying symbol; when both modules trigger at the same entry time, the higher-scoring candidate is selected. This is a research portfolio rule, not a live execution rule.
+- T1 touched is diagnostic only; the replay does not model partial exits. Costs are a single round-trip basis-point assumption on underlying notional, not broker-specific charges or option bid/ask spreads.
