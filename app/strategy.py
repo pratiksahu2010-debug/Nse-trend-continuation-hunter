@@ -70,7 +70,7 @@ def evaluate(df:pd.DataFrame,symbol:str,min_score:int=75):
             if risk<=0:continue
             t1,t2=float(r.close-risk),float(r.close-2*risk)
         out.append(Candidate(symbol,"A_TREND_CONTINUATION",side,int(score),
-          pd.Timestamp(r.name).to_pydatetime(),float(r.close),stop,t1,t2,float(r.adx),
+          pd.Timestamp(r.start).to_pydatetime(),float(r.close),stop,t1,t2,float(r.adx),
           float(r.rvol),float(r.ema9),float(r.ema21),float(r.vwap),ctx,
           ["EMA9/21 directional alignment","EMA21 slope confirmed","VWAP aligned",
            "DI direction confirmed","fresh close beyond prior 3-bar continuation level",
