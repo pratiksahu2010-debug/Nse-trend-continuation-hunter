@@ -114,19 +114,29 @@ class ClosedFiveMinuteBuilder:
             return emitted
 
         # Close the previous minute only when a later exchange-time minute arrives.
-        emitted.extend(self._accept_minute(instrument_key, current, state))
+        emitted.extend(self._accept_minute(instrument_key, current, state, minute_start))
         state["minute"] = _Minute(minute_start, ltp, ltp, ltp, ltp, delta)
         return emitted
 
-    def _accept_minute(self, key: str, minute: _Minute, state: dict) -> list[Candle]:
+    def _accept_minute(self, key: str, minute: _Minute, state: dict,
+                       next_minute_start: datetime | None = None) -> list[Candle]:
         bucket = minute.start.replace(minute=(minute.start.minute // 5) * 5, second=0, microsecond=0)
         five_start = state["five_start"]
         if five_start is None:
             state["five_start"] = bucket
             state["minutes"] = [minute]
             return []
-        if bucket == five_start:
-            state["minutes"].append(minute)
+        if bucket != five_start:
+            # A missing-minute jump: discard the incomplete prior 5m bucket.
+            state["five_start"] = bucket
+            state["minutes"] = [minute]
+            return []
+        state["minutes"].append(minute)
+        next_bucket = (next_minute_start or minute.start).replace(
+            minute=((next_minute_start or minute.start).minute // 5) * 5,
+            second=0, microsecond=0
+        )
+        if next_minute_start is None or next_bucket == five_start:
             return []
         prior = state["minutes"]
         result: list[Candle] = []
@@ -138,8 +148,8 @@ class ClosedFiveMinuteBuilder:
                 min(x.low for x in prior), prior[-1].close,
                 sum(x.volume for x in prior),
             ))
-        state["five_start"] = bucket
-        state["minutes"] = [minute]
+        state["five_start"] = next_bucket
+        state["minutes"] = []
         return result
 
     def flush(self, instrument_key: str) -> list[Candle]:
