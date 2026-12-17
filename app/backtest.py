@@ -35,7 +35,14 @@ def simulate_candidate(candidate, future: pd.DataFrame, cost_bps: float = 10.0,
     t1_hit = False
     mae = 0.0
     mfe = 0.0
+    entry_day = pd.Timestamp(future.iloc[0].start).date()
+    previous_bar = None
     for bar in bars.itertuples(index=False):
+        if pd.Timestamp(bar.start).date() != entry_day:
+            if previous_bar is not None:
+                exit_price = float(previous_bar.close)
+                exit_reason = "SESSION_END"
+            break
         # Track excursions on the underlying, measured from next-bar-open entry.
         if side == 1:
             mae = max(mae, entry - float(bar.low))
@@ -65,6 +72,7 @@ def simulate_candidate(candidate, future: pd.DataFrame, cost_bps: float = 10.0,
                 exit_price = target2
                 exit_reason = "TARGET2"
                 break
+        previous_bar = bar
 
     gross = side * (exit_price - entry)
     costs = entry * max(0.0, cost_bps) / 10000.0
