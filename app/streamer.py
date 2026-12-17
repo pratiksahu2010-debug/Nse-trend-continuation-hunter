@@ -75,6 +75,7 @@ class UpstoxMarketStreamer:
         self.streamer.on("reconnecting", self._on_reconnecting)
         self._connect_task: asyncio.Task | None = None
         self.connected = False
+        self._stopping = False
 
     def _on_open(self, *args):
         self.connected = True
@@ -112,19 +113,38 @@ class UpstoxMarketStreamer:
                 except Exception:
                     logger.exception("Failed to invalidate partial state for %s", key)
 
+    async def _connection_loop(self) -> None:
+        delay = 5
+        while not self._stopping:
+            try:
+                # The SDK handles ordinary transient reconnects internally.
+                # This outer loop restarts connect if its retry budget is exhausted.
+                await asyncio.to_thread(self.streamer.connect)
+            except Exception:
+                logger.exception("Upstox connect loop exited with an error")
+            if self._stopping:
+                break
+            self.connected = False
+            logger.error("Upstox connect call ended; retrying in %ss", delay)
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 60)
+
     async def start(self) -> None:
         if self._connect_task and not self._connect_task.done():
             return
-        self._connect_task = asyncio.create_task(asyncio.to_thread(self.streamer.connect))
+        self._stopping = False
+        self._connect_task = asyncio.create_task(self._connection_loop(), name="upstox-v3-connection-loop")
         await asyncio.sleep(0)
 
     async def stop(self) -> None:
+        self._stopping = True
         try:
             self.streamer.disconnect()
         finally:
             if self._connect_task:
                 try:
-                    await asyncio.wait_for(self._connect_task, timeout=3)
+                    await asyncio.wait_for(self._connect_task, timeout=5)
                 except (asyncio.TimeoutError, Exception):
                     self._connect_task.cancel()
                 self._connect_task = None
+            self.connected = False
