@@ -13,6 +13,15 @@ from app.upstox_feed import Candle
 
 logger = logging.getLogger(__name__)
 HISTORY_URL = "https://api.upstox.com/v3/historical-candle"
+RETRYABLE_STATUS = {429, 500, 502, 503, 504}
+
+def _retry_delay(response: httpx.Response, attempt: int) -> float:
+    raw = response.headers.get("Retry-After", "")
+    try:
+        delay = float(raw)
+    except (TypeError, ValueError):
+        delay = float(2 ** attempt)
+    return max(0.0, min(delay, 10.0))
 
 
 def parse_historical_candles(payload: dict, instrument_key: str, now: datetime | None = None) -> list[Candle]:
