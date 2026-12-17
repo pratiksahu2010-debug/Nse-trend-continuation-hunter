@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import time, timedelta
+from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -22,9 +22,16 @@ def _inside_signal_window(candle_start) -> bool:
     return local_close.weekday() < 5 and time(9, 30) <= local_close.time() <= time(15, 0)
 
 
+def _fresh_closed_candle(candle_start, now=None) -> bool:
+    now = now or datetime.now(timezone.utc)
+    close_time = candle_start + timedelta(minutes=5)
+    age = (now - close_time).total_seconds()
+    return -5 <= age <= settings.feed_stale_seconds
+
+
 async def process_closed_candle(instrument_key: str, symbol: str, candle) -> int:
     """Evaluate A/B once per newly persisted closed 5m candle."""
-    if not _inside_signal_window(candle.start):
+    if not _inside_signal_window(candle.start) or not _fresh_closed_candle(candle.start):
         return 0
     rows = await recent_candles(instrument_key, limit=220)
     if len(rows) < 90:
