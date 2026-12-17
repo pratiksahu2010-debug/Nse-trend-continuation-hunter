@@ -39,10 +39,11 @@ def _as_mapping(message: Any) -> dict:
 
 
 class UpstoxMarketStreamer:
-    """Thin lifecycle wrapper around the official Upstox MarketDataStreamerV3.
+    """Lifecycle wrapper around the official Upstox MarketDataStreamerV3.
 
-    The callback is deliberately synchronous and should only enqueue work; it
-    must not perform database writes or Telegram HTTP requests on the SDK thread.
+    The SDK's connect() starts its own WebSocket background thread and returns;
+    its built-in auto-reconnect owns reconnect attempts. Do not call connect()
+    in a polling loop or it can create competing WebSocket connections.
     """
 
     def __init__(
@@ -73,6 +74,7 @@ class UpstoxMarketStreamer:
         self.streamer.on("error", self._on_error)
         self.streamer.on("close", self._on_close)
         self.streamer.on("reconnecting", self._on_reconnecting)
+        self.streamer.on("autoReconnectStopped", self._on_auto_reconnect_stopped)
         self._connect_task: asyncio.Task | None = None
         self.connected = False
         self._stopping = False
@@ -113,27 +115,30 @@ class UpstoxMarketStreamer:
                 except Exception:
                     logger.exception("Failed to invalidate partial state for %s", key)
 
+    def _on_auto_reconnect_stopped(self, *args):
+        self.connected = False
+        logger.error("Upstox V3 SDK exhausted its automatic reconnect attempts: %s", args)
+
     async def _connection_loop(self) -> None:
-        delay = 5
-        while not self._stopping:
-            try:
-                # The SDK handles ordinary transient reconnects internally.
-                # This outer loop restarts connect if its retry budget is exhausted.
-                await asyncio.to_thread(self.streamer.connect)
-            except Exception:
-                logger.exception("Upstox connect loop exited with an error")
-            if self._stopping:
-                break
+        """Start one SDK-managed connection and keep this lifecycle task alive."""
+        try:
+            await asyncio.to_thread(self.streamer.connect)
+            logger.info("Upstox V3 connection manager started; SDK auto-reconnect is enabled")
+            while not self._stopping:
+                await asyncio.sleep(1)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
             self.connected = False
-            logger.error("Upstox connect call ended; retrying in %ss", delay)
-            await asyncio.sleep(delay)
-            delay = min(delay * 2, 60)
+            logger.exception("Upstox V3 connection manager failed")
 
     async def start(self) -> None:
         if self._connect_task and not self._connect_task.done():
             return
         self._stopping = False
-        self._connect_task = asyncio.create_task(self._connection_loop(), name="upstox-v3-connection-loop")
+        self._connect_task = asyncio.create_task(
+            self._connection_loop(), name="upstox-v3-connection-loop"
+        )
         await asyncio.sleep(0)
 
     async def stop(self) -> None:
