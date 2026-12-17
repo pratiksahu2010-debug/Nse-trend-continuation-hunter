@@ -104,15 +104,20 @@ class MarketRuntime:
         await self.streamer.start()
         self.alert_worker = asyncio.create_task(alert_retry_loop(), name="telegram-alert-retry")
 
-        # Do not mark the runtime started merely because a connection task exists.
+        # Keep the HTTP process available for diagnostics even if Upstox is
+        # temporarily refusing the WebSocket. The SDK owns reconnect attempts;
+        # /health remains not_ready until a real socket connection is restored.
+        self.started = True
         deadline = asyncio.get_running_loop().time() + 30.0
         while not self.streamer.connected and asyncio.get_running_loop().time() < deadline:
             await asyncio.sleep(0.25)
         if not self.streamer.connected:
-            await self.stop()
-            raise RuntimeError("Upstox V3 WebSocket did not connect within 30 seconds.")
+            logger.error(
+                "Upstox V3 WebSocket is still disconnected after 30 seconds; "
+                "runtime remains degraded and /health will report not_ready"
+            )
+            return
 
-        self.started = True
         logger.info("Market ingestion connected for %d resolved instruments", self.resolved_count)
 
     async def _consume(self) -> None:
