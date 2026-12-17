@@ -38,21 +38,35 @@ def _context15(df):
     if z.close.iloc[-1]<e.iloc[-1] and e.iloc[-1]<=e.iloc[-2]:return "BEAR"
     return "NEUTRAL"
 
+def _fresh_breakout(x: pd.DataFrame, side: str) -> bool:
+    """Require a new 3-bar break, not another alert in an already extended leg."""
+    if len(x) < 5:
+        return False
+    current = x.iloc[-1]
+    previous = x.iloc[-2]
+    if side == "CALL":
+        current_level = float(x.high.iloc[-4:-1].max())
+        previous_level = float(x.high.iloc[-5:-2].max())
+        return float(current.close) > current_level and float(previous.close) <= previous_level
+    current_level = float(x.low.iloc[-4:-1].min())
+    previous_level = float(x.low.iloc[-5:-2].min())
+    return float(current.close) < current_level and float(previous.close) >= previous_level
+
+
 def evaluate(df:pd.DataFrame,symbol:str,min_score:int=75):
     if len(df)<90:return []
     x=calculate(df).dropna()
     if len(x)<30:return []
     r=x.iloc[-1]; p=x.iloc[-2]; ctx=_context15(df)
     if ctx=="INSUFFICIENT" or r.atr<=0 or r.adx<20 or r.rvol<1.0:return []
-    prior_hi=float(x.high.iloc[-4:-1].max()); prior_lo=float(x.low.iloc[-4:-1].min())
     bull=(r.ema9>r.ema21 and r.ema21>p.ema21 and r.close>r.vwap and r.di_plus>r.di_minus)
     bear=(r.ema9<r.ema21 and r.ema21<p.ema21 and r.close<r.vwap and r.di_minus>r.di_plus)
     body=abs(r.close-r.open)/max(float(r.high-r.low),1e-9)
     ext=abs(r.close-r.ema9)/r.atr
     out=[]
     for side,trend,breakout,ctx_ok in (
-      ("CALL",bull,r.close>prior_hi,ctx in ("BULL","NEUTRAL")),
-      ("PUT",bear,r.close<prior_lo,ctx in ("BEAR","NEUTRAL"))):
+      ("CALL",bull,_fresh_breakout(x,"CALL"),ctx in ("BULL","NEUTRAL")),
+      ("PUT",bear,_fresh_breakout(x,"PUT"),ctx in ("BEAR","NEUTRAL"))):
         if not (trend and breakout and ctx_ok and body>=.45 and ext<=1.8):continue
         score=20+(15 if ctx in ("BULL","BEAR") else 7)+10+10+15+10+5
         score+=5 if r.adx>=25 else 0
