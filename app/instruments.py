@@ -4,6 +4,7 @@ import gzip
 import logging
 from datetime import datetime, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -26,7 +27,7 @@ def _rows(payload: Any) -> list[dict]:
 
 def resolve_watchlist(rows: list[dict], symbols: list[str], today=None) -> tuple[dict[str, str], list[str]]:
     """Resolve symbols to cash/index instrument keys; only retain active F&O underlyings."""
-    today = today or datetime.now(timezone.utc).date()
+    today = today or datetime.now(ZoneInfo("Asia/Kolkata")).date()
     wanted = {s.strip().upper() for s in symbols if s.strip()}
     equities: dict[str, dict] = {}
     indices: dict[str, dict] = {}
