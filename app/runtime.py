@@ -60,13 +60,13 @@ class MarketRuntime:
                 self.builder.reset(key)
             loop.call_soon_threadsafe(reset)
 
-        def enqueue_tick(key, tick):
+        def enqueue_minute(key, minute):
             with self._seq_lock:
                 seq = self._tick_seq.get(key, 0) + 1
                 self._tick_seq[key] = seq
             def put():
                 try:
-                    self.queue.put_nowait((key, tick, seq))
+                    self.queue.put_nowait((key, minute, seq))
                 except asyncio.QueueFull:
                     # Discard every queued pre-gap tick for this symbol before
                     # accepting a fresh cumulative-volume baseline.
@@ -78,7 +78,7 @@ class MarketRuntime:
         self.streamer = UpstoxMarketStreamer(
             settings.upstox_access_token,
             list(resolved.values()),
-            enqueue_tick,
+            enqueue_minute,
             on_gap=reset_after_gap,
         )
         self.worker = asyncio.create_task(self._consume(), name="market-candle-persistence")
@@ -90,13 +90,13 @@ class MarketRuntime:
 
     async def _consume(self) -> None:
         while True:
-            key, (ltp, ltt_ms, vtt), seq = await self.queue.get()
+            key, minute, seq = await self.queue.get()
             try:
                 if seq <= self._drop_before.get(key, 0):
                     self.builder.reset(key)
                     continue
                 self.last_tick_at[key] = datetime.now(timezone.utc)
-                for candle in self.builder.on_tick(key, ltp, ltt_ms, vtt):
+                for candle in self.builder.on_minute(minute):
                     await insert_candle(candle)
                     logger.info("Persisted closed 5m candle %s %s", key, candle.start.isoformat())
                     try:
