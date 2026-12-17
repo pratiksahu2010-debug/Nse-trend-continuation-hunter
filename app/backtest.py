@@ -22,11 +22,21 @@ IST = ZoneInfo("Asia/Kolkata")
 PRICE_COLUMNS = ("open", "high", "low", "close", "volume")
 
 
+def _parse_aware_timestamp(value):
+    try:
+        stamp = pd.Timestamp(value)
+        if stamp.tzinfo is None:
+            return pd.NaT
+        return stamp.tz_convert("UTC")
+    except (TypeError, ValueError, OverflowError):
+        return pd.NaT
+
+
 def prepare_symbol_frame(raw: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     """Normalize and validate candles; return (valid frame, rejected row count)."""
     frame = raw.copy()
     original_count = len(frame)
-    frame["start"] = pd.to_datetime(frame["start"], utc=True, errors="coerce")
+    frame["start"] = frame["start"].map(_parse_aware_timestamp)
     for col in PRICE_COLUMNS:
         frame[col] = pd.to_numeric(frame[col], errors="coerce")
     frame = frame.dropna(subset=["start", *PRICE_COLUMNS])
