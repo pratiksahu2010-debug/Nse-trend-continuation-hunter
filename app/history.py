@@ -1,0 +1,99 @@
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import date, datetime, timedelta, timezone
+from urllib.parse import quote
+from zoneinfo import ZoneInfo
+
+import httpx
+
+from app.upstox_feed import Candle
+
+logger = logging.getLogger(__name__)
+HISTORY_URL = "https://api.upstox.com/v3/historical-candle"
+
+
+def parse_historical_candles(payload: dict, instrument_key: str, now: datetime | None = None) -> list[Candle]:
+    """Parse Upstox V3 [ts, O, H, L, C, volume, OI] rows; keep completed 5m bars only."""
+    now = now or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        raise ValueError("now must be timezone-aware")
+    rows = payload.get("data", {}).get("candles", [])
+    if not isinstance(rows, list):
+        raise ValueError("Historical response data.candles must be a list")
+    parsed: dict[datetime, Candle] = {}
+    for row in rows:
+        if not isinstance(row, (list, tuple)) or len(row) < 6:
+            continue
+        try:
+            start = datetime.fromisoformat(str(row[0]).replace("Z", "+00:00"))
+            if start.tzinfo is None:
+                start = start.replace(tzinfo=ZoneInfo("Asia/Kolkata"))
+            start = start.astimezone(timezone.utc)
+            values = [float(row[i]) for i in range(1, 6)]
+            volume = int(float(row[5]))
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if start + timedelta(minutes=5) > now:
+            continue
+        o, h, low, close, vol = values
+        if min(o, h, low, close) <= 0 or volume < 0 or h < max(o, close, low) or low > min(o, close, h):
+            continue
+        parsed[start] = Candle(instrument_key, start, o, h, low, close, volume)
+    return [parsed[k] for k in sorted(parsed)]
+
+
+async def fetch_history_for_instrument(
+    client: httpx.AsyncClient,
+    access_token: str,
+    instrument_key: str,
+    from_date: date,
+    to_date: date,
+) -> list[Candle]:
+    key = quote(instrument_key, safe="")
+    url = f"{HISTORY_URL}/{key}/minutes/5/{to_date.isoformat()}/{from_date.isoformat()}"
+    response = await client.get(
+        url,
+        headers={"Authorization": f"Bearer {access_token}", "Accept": "application/json"},
+    )
+    response.raise_for_status()
+    payload = response.json()
+    if payload.get("status") != "success":
+        raise RuntimeError(f"Upstox historical API returned status={payload.get('status')!r}")
+    return parse_historical_candles(payload, instrument_key)
+
+
+async def warmup_history(
+    access_token: str,
+    instrument_keys: list[str],
+    persist,
+    lookback_days: int = 10,
+    concurrency: int = 5,
+) -> dict[str, int]:
+    """Fetch 5m history with bounded concurrency; persist only complete bars."""
+    if not access_token:
+        raise ValueError("UPSTOX_ACCESS_TOKEN is required for historical warm-up")
+    if not 1 <= lookback_days <= 30:
+        raise ValueError("Minute history lookback must be between 1 and 30 calendar days")
+    today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+    from_date = today - timedelta(days=lookback_days)
+    semaphore = asyncio.Semaphore(max(1, min(concurrency, 10)))
+    counts: dict[str, int] = {}
+    limits = httpx.Limits(max_connections=concurrency, max_keepalive_connections=concurrency)
+    timeout = httpx.Timeout(20.0, connect=8.0)
+    async with httpx.AsyncClient(timeout=timeout, limits=limits, follow_redirects=True) as client:
+        async def one(key: str):
+            async with semaphore:
+                candles = await fetch_history_for_instrument(client, access_token, key, from_date, today)
+                for candle in candles:
+                    await persist(candle)
+                counts[key] = len(candles)
+                logger.info("Historical warm-up %s: %d completed 5m candles", key, len(candles))
+
+        results = await asyncio.gather(*(one(k) for k in instrument_keys), return_exceptions=True)
+    for key, result in zip(instrument_keys, results):
+        if isinstance(result, Exception):
+            counts[key] = 0
+            logger.error("Historical warm-up failed for %s: %s", key, result)
+    return counts
