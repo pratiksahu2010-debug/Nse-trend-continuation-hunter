@@ -40,6 +40,8 @@ def prepare_symbol_frame(raw: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     for col in PRICE_COLUMNS:
         frame[col] = pd.to_numeric(frame[col], errors="coerce")
     frame = frame.dropna(subset=["start", *PRICE_COLUMNS])
+    if frame.empty:
+        return frame.reset_index(drop=True), original_count
     frame = frame.sort_values("start").drop_duplicates("start", keep="last")
     numeric = frame[list(PRICE_COLUMNS)].to_numpy(dtype=float)
     finite = pd.Series([all(math.isfinite(v) for v in row) for row in numeric],
