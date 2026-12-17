@@ -46,3 +46,5 @@ The replay evaluates only information available through each completed candle, e
 - Signals are skipped if the recent 90-bar window contains an intraday 5-minute data gap. A simulated open trade exits at the previous completed close if a gap appears while it is active; positions do not carry across sessions.
 - Module A and Module B results are reported independently. The combined portfolio permits only one open position per underlying symbol; when both modules trigger at the same entry time, the higher-scoring candidate is selected. This is a research portfolio rule, not a live execution rule.
 - T1 touched is diagnostic only; the replay does not model partial exits. Costs are a single round-trip basis-point assumption on underlying notional, not broker-specific charges or option bid/ask spreads.
+- Upstox historical-candle and instrument-master downloads retry transient transport errors, HTTP 429 and common 5xx responses up to three attempts, respecting a bounded Retry-After delay.
+- Backtest CSV timestamps without an explicit timezone are rejected rather than silently interpreted as UTC.
