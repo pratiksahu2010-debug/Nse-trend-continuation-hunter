@@ -116,3 +116,21 @@ def test_official_gzip_instrument_master_is_decompressed():
 def test_plain_json_instrument_master_is_also_supported():
     raw = json.dumps([{"segment":"NSE_EQ","instrument_type":"EQ","trading_symbol":"ABC","instrument_key":"NSE_EQ|ABC"}]).encode()
     assert decode_master_payload(raw)[0]["instrument_key"] == "NSE_EQ|ABC"
+
+
+def test_extract_accepts_iso8601_i1_timestamp_and_rejects_non_finite_prices():
+    feed = {"fullFeed":{"marketFF":{"marketOHLC":{"ohlc":[
+        {"interval":"I1","ts":"2026-12-17T09:15:00+05:30","open":100,"high":101,"low":99,"close":100,"vol":20}
+    ]}}}}
+    minute = extract_minute_candle("NSE_EQ|TEST", feed)
+    assert minute is not None
+    assert minute.start == datetime(2026,12,17,3,45,tzinfo=timezone.utc)
+    feed["fullFeed"]["marketFF"]["marketOHLC"]["ohlc"][0]["open"] = float("nan")
+    assert extract_minute_candle("NSE_EQ|TEST", feed) is None
+
+
+def test_extract_rejects_non_finite_volume():
+    feed = {"fullFeed":{"marketFF":{"marketOHLC":{"ohlc":[
+        {"interval":"I1","ts":"1797480000000","open":100,"high":101,"low":99,"close":100,"vol":float("nan")}
+    ]}}}}
+    assert extract_minute_candle("NSE_EQ|TEST", feed) is None
