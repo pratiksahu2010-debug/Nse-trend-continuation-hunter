@@ -45,7 +45,7 @@ def parse_historical_candles(payload: dict, instrument_key: str, now: datetime |
             continue
         if (not all(math.isfinite(v) for v in (o, h, low, close))
                 or min(o, h, low, close) <= 0 or volume < 0
-                or h < max(o, close, low) or low > min(o, close, h))
+                or h < max(o, close, low) or low > min(o, close, h)):
             continue
         parsed[start] = Candle(instrument_key, start, o, h, low, close, volume)
     return [parsed[k] for k in sorted(parsed)]
