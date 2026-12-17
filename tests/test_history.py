@@ -61,3 +61,13 @@ async def test_historical_fetch_retries_rate_limit_then_parses(monkeypatch):
     assert sleeps == [0.0]
     assert len(candles) == 1
     assert candles[0].close == 100.5
+
+
+def test_history_parser_rejects_timezone_naive_and_off_session_rows():
+    now = datetime(2026, 12, 17, 5, 0, tzinfo=timezone.utc)
+    payload = {"data": {"candles": [
+        ["2026-12-17T09:15:00", 100, 101, 99, 100, 500, 0],
+        ["2026-12-17T15:30:00+05:30", 100, 101, 99, 100, 500, 0],
+        ["2026-12-19T09:15:00+05:30", 100, 101, 99, 100, 500, 0],
+    ]}}
+    assert parse_historical_candles(payload, "NSE_EQ|TEST", now) == []
