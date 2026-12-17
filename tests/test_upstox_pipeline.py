@@ -46,3 +46,17 @@ def test_incomplete_or_gapped_five_minute_bucket_is_not_emitted():
     for minute in [0,1,2,4,5,6]:
         out += builder.on_tick(key,100+minute,base+minute*60_000,1000+minute)
     assert out == []
+
+
+def test_feed_reset_discards_partial_bar_state():
+    builder = ClosedFiveMinuteBuilder()
+    key = "NSE_EQ|TEST"
+    base = int(datetime(2026,12,17,4,0,tzinfo=timezone.utc).timestamp()*1000)
+    builder.on_tick(key,100,base,1000)
+    builder.on_tick(key,101,base+60_000,1001)
+    builder.reset(key)
+    out = []
+    for minute in range(6):
+        out += builder.on_tick(key,110+minute,base+minute*60_000,2000+minute)
+    assert len(out) == 1
+    assert out[0].volume == 4
