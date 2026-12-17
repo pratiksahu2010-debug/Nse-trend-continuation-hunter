@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from app.config import settings
 from app.database import insert_candle
 from app.instruments import resolve_symbols
+from app.history import warmup_history
 from app.streamer import UpstoxMarketStreamer
 from app.upstox_feed import ClosedFiveMinuteBuilder
 
@@ -26,6 +27,7 @@ class MarketRuntime:
         self.worker: asyncio.Task | None = None
         self.last_tick_at: dict[str, datetime] = {}
         self.resolved_count = 0
+        self.history_counts: dict[str, int] = {}
         self.unresolved: list[str] = []
         self.started = False
 
@@ -38,6 +40,9 @@ class MarketRuntime:
             logger.error("Market ingestion not started: no watchlist instruments resolved")
             return
         self.resolved_count = len(resolved)
+        self.history_counts = await warmup_history(
+            settings.upstox_access_token, list(resolved.values()), insert_candle
+        )
         loop = asyncio.get_running_loop()
 
         def reset_after_gap(key):
@@ -98,6 +103,8 @@ class MarketRuntime:
         return {
             "feed_started": self.started,
             "resolved_instruments": self.resolved_count,
+            "historical_warmed_instruments": sum(1 for n in self.history_counts.values() if n >= 90),
+            "historical_candle_counts": self.history_counts,
             "unresolved_symbols": self.unresolved,
             "fresh_instruments": fresh,
             "queued_ticks": self.queue.qsize(),
