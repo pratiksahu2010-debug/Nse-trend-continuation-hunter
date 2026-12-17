@@ -148,39 +148,46 @@ class ClosedFiveMinuteBuilder:
                 minute.close, max(current.volume, minute.volume)
             )
             return []
-        emitted = self._accept_authoritative_minute(current, state)
+        emitted = self._accept_authoritative_minute(current, state, minute.start)
         state["current"] = minute
         return emitted
 
-    def _accept_authoritative_minute(self, minute: MinuteCandle, state: dict) -> list[Candle]:
+    def _accept_authoritative_minute(self, minute: MinuteCandle, state: dict,
+                                    next_minute_start: datetime) -> list[Candle]:
         bucket = minute.start.replace(minute=(minute.start.minute // 5) * 5, second=0, microsecond=0)
+        next_bucket = next_minute_start.replace(
+            minute=(next_minute_start.minute // 5) * 5, second=0, microsecond=0
+        )
         active = state["bucket"]
         if active is None:
             state["bucket"] = bucket
             state["minutes"] = [minute]
-            return []
-        if bucket != active:
+        elif bucket != active:
+            # A gap crossed a 5m boundary: discard the incomplete previous group.
+            state["bucket"] = bucket
+            state["minutes"] = [minute]
+        else:
             prior = state["minutes"]
-            result = []
-            if len(prior) == 5 and all(
-                prior[i].start == active + timedelta(minutes=i) for i in range(5)
-            ):
-                result.append(Candle(
-                    minute.instrument_key, active, prior[0].open,
-                    max(x.high for x in prior), min(x.low for x in prior),
-                    prior[-1].close, sum(x.volume for x in prior)
-                ))
-            state["bucket"] = bucket
-            state["minutes"] = [minute]
-            return result
-        prior = state["minutes"]
-        if minute.start != prior[-1].start + timedelta(minutes=1):
-            # A missing I1 interval invalidates the entire 5m bucket.
-            state["minutes"] = [minute]
-            state["bucket"] = bucket
+            if minute.start != prior[-1].start + timedelta(minutes=1):
+                state["minutes"] = [minute]
+            else:
+                state["minutes"].append(minute)
+
+        if next_bucket == bucket:
             return []
-        state["minutes"].append(minute)
-        return []
+        prior = state["minutes"]
+        result: list[Candle] = []
+        if len(prior) == 5 and all(
+            prior[i].start == bucket + timedelta(minutes=i) for i in range(5)
+        ):
+            result.append(Candle(
+                minute.instrument_key, bucket, prior[0].open,
+                max(x.high for x in prior), min(x.low for x in prior),
+                prior[-1].close, sum(x.volume for x in prior)
+            ))
+        state["bucket"] = next_bucket
+        state["minutes"] = []
+        return result
 
     def on_tick(self, instrument_key: str, ltp: float, ltt_ms: int, vtt: int) -> list[Candle]:
         if ltp <= 0 or ltt_ms <= 0 or vtt < 0:
