@@ -20,6 +20,12 @@ def simulate_candidate(candidate, future: pd.DataFrame, cost_bps: float = 10.0,
                        max_hold_bars: int = 24) -> dict | None:
     if future.empty:
         return None
+    signal_start = pd.Timestamp(candidate.candle_time)
+    next_start = pd.Timestamp(future.iloc[0].start)
+    if next_start != signal_start + pd.Timedelta(minutes=5):
+        return None
+    if next_start.date() != signal_start.date():
+        return None
     side = 1 if candidate.direction == "CALL" else -1
     entry = float(future.iloc[0].open)
     stop = float(candidate.underlying_stop)
