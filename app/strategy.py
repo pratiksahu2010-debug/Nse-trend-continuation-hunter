@@ -28,16 +28,26 @@ class Candidate:
         return data
 
 def _context15(df):
-    z=df.set_index("start").resample("15min",label="left",closed="left").agg(
-      open=("open","first"),high=("high","max"),low=("low","min"),
-      close=("close","last"),volume=("volume","sum"),n=("close","count"))
-    z=z[z.n==3].dropna()
-    if len(z)<22:return "INSUFFICIENT"
-    e=z.close.ewm(span=21,adjust=False).mean()
-    if z.close.iloc[-1]>e.iloc[-1] and e.iloc[-1]>=e.iloc[-2]:return "BULL"
-    if z.close.iloc[-1]<e.iloc[-1] and e.iloc[-1]<=e.iloc[-2]:return "BEAR"
+    """Build 15m context only from three consecutive, completed 5m bars."""
+    source = df.copy()
+    source["start"] = pd.to_datetime(source["start"], utc=True)
+    source = source.sort_values("start").drop_duplicates("start", keep="last").set_index("start")
+    grouped = source.resample("15min", label="left", closed="left")
+    rows = []
+    for bucket, part in grouped:
+        expected = pd.date_range(bucket, periods=3, freq="5min", tz="UTC")
+        if len(part) != 3 or not part.index.equals(expected):
+            continue
+        rows.append({"start": bucket, "close": float(part.close.iloc[-1])})
+    if len(rows) < 22:
+        return "INSUFFICIENT"
+    z = pd.DataFrame(rows).sort_values("start")
+    e = z.close.ewm(span=21, adjust=False).mean()
+    if z.close.iloc[-1] > e.iloc[-1] and e.iloc[-1] >= e.iloc[-2]:
+        return "BULL"
+    if z.close.iloc[-1] < e.iloc[-1] and e.iloc[-1] <= e.iloc[-2]:
+        return "BEAR"
     return "NEUTRAL"
-
 def _fresh_breakout(x: pd.DataFrame, side: str) -> bool:
     """Require a new 3-bar break, not another alert in an already extended leg."""
     if len(x) < 5:
