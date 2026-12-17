@@ -110,16 +110,20 @@ class MarketRuntime:
                 self.queue.task_done()
 
     async def stop(self) -> None:
-        if self.streamer:
-            await self.streamer.stop()
-        for task in (self.worker, self.alert_worker):
-            if task:
-                task.cancel()
-                try:
-                    await task
-                except asyncio.CancelledError:
-                    pass
-        self.started = False
+        try:
+            if self.streamer:
+                await self.streamer.stop()
+        except Exception:
+            logger.exception("Error while stopping Upstox streamer")
+        finally:
+            for task in (self.worker, self.alert_worker):
+                if task:
+                    task.cancel()
+                    try:
+                        await task
+                    except asyncio.CancelledError:
+                        pass
+            self.started = False
 
     def health(self) -> dict:
         now = datetime.now(timezone.utc)
