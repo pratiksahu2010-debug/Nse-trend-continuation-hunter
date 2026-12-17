@@ -31,13 +31,12 @@ def parse_historical_candles(payload: dict, instrument_key: str, now: datetime |
             if start.tzinfo is None:
                 start = start.replace(tzinfo=ZoneInfo("Asia/Kolkata"))
             start = start.astimezone(timezone.utc)
-            values = [float(row[i]) for i in range(1, 6)]
+            o, h, low, close = [float(row[i]) for i in range(1, 5)]
             volume = int(float(row[5]))
         except (TypeError, ValueError, OverflowError):
             continue
         if start + timedelta(minutes=5) > now:
             continue
-        o, h, low, close, vol = values
         if min(o, h, low, close) <= 0 or volume < 0 or h < max(o, close, low) or low > min(o, close, h):
             continue
         parsed[start] = Candle(instrument_key, start, o, h, low, close, volume)
