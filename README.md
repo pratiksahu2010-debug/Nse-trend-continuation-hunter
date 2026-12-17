@@ -52,7 +52,7 @@ The replay evaluates only information available through each completed candle, e
 
 ## Production startup gates added
 - `APP_ENV=production` now requires Neon/PostgreSQL with `sslmode=require` or stronger, Upstox credentials, Telegram credentials and a non-empty watchlist. Missing integrations stop startup instead of leaving a green but inactive service.
-- Production startup requires at least 90 completed historical 5m candles for every resolved instrument and a confirmed Upstox V3 WebSocket connection.
+- Production startup requires at least 90 completed historical 5m candles for every resolved instrument. If the Upstox V3 WebSocket is temporarily unavailable, the HTTP service stays available in a degraded state; /health remains not_ready and no live strategy signals are generated until the feed reconnects.
 - The live evaluator rejects a recent 90-bar window containing missing intraday bars, invalid timestamps or off-session candles.
 - Historical warm-up rejects timezone-naive timestamps and out-of-session/weekend candles.
 - `/ping` remains a liveness-only endpoint. `/health` reports readiness separately.
