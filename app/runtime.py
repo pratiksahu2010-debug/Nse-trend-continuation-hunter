@@ -40,6 +40,9 @@ class MarketRuntime:
         self.resolved_count = len(resolved)
         loop = asyncio.get_running_loop()
 
+        def reset_after_gap(key):
+            loop.call_soon_threadsafe(self.builder.reset, key)
+
         def enqueue_tick(key, tick):
             def put():
                 try:
@@ -54,7 +57,7 @@ class MarketRuntime:
             settings.upstox_access_token,
             list(resolved.values()),
             enqueue_tick,
-            on_gap=self.builder.reset,
+            on_gap=reset_after_gap,
         )
         self.worker = asyncio.create_task(self._consume(), name="market-candle-persistence")
         await self.streamer.start()
