@@ -47,6 +47,11 @@ class MarketRuntime:
         resolved, self.unresolved = await resolve_symbols(settings.symbols)
         if not resolved:
             raise RuntimeError("Market ingestion not started: no watchlist instruments resolved")
+        if self.unresolved and settings.app_env.strip().lower() == "production":
+            raise RuntimeError(
+                "Production watchlist contains unresolved instruments: "
+                + ", ".join(self.unresolved)
+            )
         self.resolved_count = len(resolved)
         self.symbol_by_key = {key: symbol for symbol, key in resolved.items()}
 
