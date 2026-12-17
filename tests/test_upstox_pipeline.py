@@ -1,5 +1,7 @@
-from datetime import datetime, timezone
-from app.instruments import resolve_watchlist
+from datetime import datetime, timezone, timedelta
+import gzip
+import json
+from app.instruments import resolve_watchlist, decode_master_payload
 from app.upstox_feed import ClosedFiveMinuteBuilder, extract_tick, extract_minute_candle, MinuteCandle
 
 
@@ -92,7 +94,7 @@ def test_authoritative_i1_builder_emits_complete_5m_with_exact_minute_volumes():
     base = datetime(2026,12,17,4,0,tzinfo=timezone.utc)
     out = []
     for i in range(6):
-        start = base + __import__("datetime").timedelta(minutes=i)
+        start = base + timedelta(minutes=i)
         minute = MinuteCandle(key,start,100+i,102+i,99+i,101+i,10+i)
         out.extend(builder.on_minute(minute))
     assert len(out) == 1
@@ -114,3 +116,13 @@ def test_authoritative_i1_builder_rejects_missing_minute():
         start = base + __import__("datetime").timedelta(minutes=i)
         out.extend(builder.on_minute(MinuteCandle(key,start,100,101,99,100,10)))
     assert out == []
+
+
+def test_official_gzip_instrument_master_is_decompressed():
+    raw = json.dumps([{"segment":"NSE_EQ","instrument_type":"EQ","trading_symbol":"ABC","instrument_key":"NSE_EQ|ABC"}]).encode()
+    assert decode_master_payload(gzip.compress(raw))[0]["trading_symbol"] == "ABC"
+
+
+def test_plain_json_instrument_master_is_also_supported():
+    raw = json.dumps([{"segment":"NSE_EQ","instrument_type":"EQ","trading_symbol":"ABC","instrument_key":"NSE_EQ|ABC"}]).encode()
+    assert decode_master_payload(raw)[0]["instrument_key"] == "NSE_EQ|ABC"
