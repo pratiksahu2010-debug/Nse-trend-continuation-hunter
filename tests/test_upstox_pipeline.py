@@ -1,8 +1,9 @@
 from datetime import datetime, timezone, timedelta
 import gzip
 import json
+
 from app.instruments import resolve_watchlist, decode_master_payload
-from app.upstox_feed import ClosedFiveMinuteBuilder, extract_tick, extract_minute_candle, MinuteCandle
+from app.upstox_feed import ClosedFiveMinuteBuilder, extract_minute_candle, MinuteCandle
 
 
 def test_resolver_only_maps_current_fno_underlyings_and_indices():
@@ -19,61 +20,15 @@ def test_resolver_only_maps_current_fno_underlyings_and_indices():
     assert missing == ["SMALLCAP"]
 
 
-def test_extract_v3_full_feed_and_reject_missing_volume():
-    payload = {"fullFeed":{"marketFF":{"ltpc":{"ltp":101.5,"ltt":"1797500000000"},"vtt":"12000"}}}
-    assert extract_tick("NSE_EQ|X", payload) == (101.5,1797500000000,12000)
-    assert extract_tick("NSE_EQ|X", {"fullFeed":{"marketFF":{"ltpc":{"ltp":101}}}}) is None
-
-
-def test_five_minute_builder_emits_only_complete_bucket():
-    builder = ClosedFiveMinuteBuilder()
-    key = "NSE_EQ|TEST"
-    base = int(datetime(2026,12,17,4,0,tzinfo=timezone.utc).timestamp()*1000)
-    out = []
-    # first tick establishes vtt baseline; subsequent minute ticks add one unit
-    for minute in range(6):
-        out += builder.on_tick(key,100+minute,base+minute*60_000,1000+minute)
-    assert len(out) == 1
-    candle = out[0]
-    assert candle.start == datetime(2026,12,17,4,0,tzinfo=timezone.utc)
-    assert candle.open == 100
-    assert candle.close == 104
-    assert candle.volume == 4
-
-
-def test_incomplete_or_gapped_five_minute_bucket_is_not_emitted():
-    builder = ClosedFiveMinuteBuilder()
-    key = "NSE_EQ|TEST"
-    base = int(datetime(2026,12,17,4,0,tzinfo=timezone.utc).timestamp()*1000)
-    out = []
-    for minute in [0,1,2,4,5,6]:
-        out += builder.on_tick(key,100+minute,base+minute*60_000,1000+minute)
-    assert out == []
-
-
-def test_feed_reset_discards_partial_bar_state():
-    builder = ClosedFiveMinuteBuilder()
-    key = "NSE_EQ|TEST"
-    base = int(datetime(2026,12,17,4,0,tzinfo=timezone.utc).timestamp()*1000)
-    builder.on_tick(key,100,base,1000)
-    builder.on_tick(key,101,base+60_000,1001)
-    builder.reset(key)
-    out = []
-    for minute in range(6):
-        out += builder.on_tick(key,110+minute,base+minute*60_000,2000+minute)
-    assert len(out) == 1
-    assert out[0].volume == 4
-
-
-def test_builder_discards_partial_bar_after_out_of_order_tick():
-    builder = ClosedFiveMinuteBuilder()
-    key = "NSE_EQ|TEST"
-    base = int(datetime(2026,12,17,4,0,tzinfo=timezone.utc).timestamp()*1000)
-    builder.on_tick(key,100,base,1000)
-    builder.on_tick(key,101,base+60_000,1001)
-    # Out-of-order timestamp must not mutate the active candle.
-    assert builder.on_tick(key,99,base+30_000,1002) == []
-    assert builder.on_tick(key,102,base+120_000,1003) == []
+def test_expired_future_does_not_qualify_as_fno_underlying():
+    today = datetime(2026,12,17,tzinfo=timezone.utc).date()
+    rows = [
+        {"segment":"NSE_EQ","instrument_type":"EQ","trading_symbol":"ABC","instrument_key":"NSE_EQ|ABC"},
+        {"segment":"NSE_FO","instrument_type":"FUT","underlying_symbol":"ABC","instrument_key":"NSE_FO|ABC-OLD","expiry":int(datetime(2026,12,10,tzinfo=timezone.utc).timestamp()*1000)},
+    ]
+    resolved, missing = resolve_watchlist(rows, ["ABC"], today)
+    assert resolved == {}
+    assert missing == ["ABC"]
 
 
 def test_extract_authoritative_i1_minute_ohlcv():
@@ -86,6 +41,14 @@ def test_extract_authoritative_i1_minute_ohlcv():
     assert minute is not None
     assert minute.start == datetime(2026,12,17,4,0,tzinfo=timezone.utc)
     assert (minute.open,minute.high,minute.low,minute.close,minute.volume) == (100,102,99,101,45)
+
+
+def test_extract_rejects_missing_or_malformed_i1_volume():
+    feed = {"fullFeed":{"marketFF":{"marketOHLC":{"ohlc":[
+        {"interval":"I1","ts":"bad","open":100,"high":101,"low":99,"close":100,"vol":20},
+        {"interval":"I1","ts":"1797480000000","open":100,"high":101,"low":99,"close":100}
+    ]}}}}
+    assert extract_minute_candle("NSE_EQ|TEST", feed) is None
 
 
 def test_authoritative_i1_builder_emits_complete_5m_with_exact_minute_volumes():
@@ -107,15 +70,42 @@ def test_authoritative_i1_builder_emits_complete_5m_with_exact_minute_volumes():
     assert candle.volume == sum(range(10,15))
 
 
+def test_same_minute_snapshots_update_not_double_count_volume():
+    builder = ClosedFiveMinuteBuilder()
+    key = "NSE_EQ|TEST"
+    base = datetime(2026,12,17,4,0,tzinfo=timezone.utc)
+    assert builder.on_minute(MinuteCandle(key,base,100,101,99,100,10)) == []
+    assert builder.on_minute(MinuteCandle(key,base,100,102,98,101,12)) == []
+    state = builder._state[key]
+    assert state["current"].volume == 12
+    assert state["current"].high == 102
+    assert state["current"].low == 98
+
+
 def test_authoritative_i1_builder_rejects_missing_minute():
     builder = ClosedFiveMinuteBuilder()
     key = "NSE_EQ|TEST"
     base = datetime(2026,12,17,4,0,tzinfo=timezone.utc)
     out = []
     for i in [0,1,3,4,5]:
-        start = base + __import__("datetime").timedelta(minutes=i)
+        start = base + timedelta(minutes=i)
         out.extend(builder.on_minute(MinuteCandle(key,start,100,101,99,100,10)))
     assert out == []
+
+
+def test_feed_reset_discards_partial_authoritative_bar_state():
+    builder = ClosedFiveMinuteBuilder()
+    key = "NSE_EQ|TEST"
+    base = datetime(2026,12,17,4,0,tzinfo=timezone.utc)
+    builder.on_minute(MinuteCandle(key,base,100,101,99,100,10))
+    builder.on_minute(MinuteCandle(key,base+timedelta(minutes=1),100,101,99,100,10))
+    builder.reset(key)
+    out = []
+    for i in range(6):
+        start = base + timedelta(minutes=i)
+        out.extend(builder.on_minute(MinuteCandle(key,start,100+i,101+i,99+i,100+i,10)))
+    assert len(out) == 1
+    assert out[0].volume == 50
 
 
 def test_official_gzip_instrument_master_is_decompressed():
