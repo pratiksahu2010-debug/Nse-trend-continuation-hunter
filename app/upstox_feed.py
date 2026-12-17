@@ -39,6 +39,44 @@ def extract_tick(instrument_key: str, feed: dict) -> tuple[float, int, int] | No
 
 
 @dataclass(frozen=True)
+class MinuteCandle:
+    instrument_key: str
+    start: datetime
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: int
+
+
+def extract_minute_candle(instrument_key: str, feed: dict) -> MinuteCandle | None:
+    """Extract the latest exchange-stamped I1 OHLC snapshot and its actual minute volume."""
+    full = feed.get("fullFeed", feed)
+    if not isinstance(full, dict):
+        return None
+    market = full.get("marketFF", full)
+    if not isinstance(market, dict):
+        return None
+    market_ohlc = market.get("marketOHLC", {})
+    rows = market_ohlc.get("ohlc", []) if isinstance(market_ohlc, dict) else []
+    candidates = [row for row in rows if isinstance(row, dict) and row.get("interval") == "I1"]
+    if not candidates:
+        return None
+    row = max(candidates, key=lambda x: int(float(x.get("ts", 0) or 0)))
+    try:
+        stamp = int(float(row["ts"]))
+        # Upstox V3 timestamps are epoch milliseconds.
+        start = datetime.fromtimestamp(stamp / 1000, tz=timezone.utc).replace(second=0, microsecond=0)
+        o, h, low, close = (float(row[k]) for k in ("open", "high", "low", "close"))
+        volume = int(row["vol"])
+    except (KeyError, TypeError, ValueError, OverflowError, OSError):
+        return None
+    if min(o, h, low, close) <= 0 or volume < 0 or h < max(o, close, low) or low > min(o, close, h):
+        return None
+    return MinuteCandle(instrument_key, start, o, h, low, close, volume)
+
+
+@dataclass(frozen=True)
 class Candle:
     instrument_key: str
     start: datetime
@@ -75,6 +113,7 @@ class ClosedFiveMinuteBuilder:
 
     def __init__(self):
         self._state: dict[str, dict] = {}
+        self._minute_state: dict[str, dict] = {}
 
     @staticmethod
     def _minute_start(ts: datetime) -> datetime:
@@ -88,6 +127,60 @@ class ClosedFiveMinuteBuilder:
     def reset(self, instrument_key: str) -> None:
         """Discard partial minute/5m state after a feed gap or reconnect."""
         self._state.pop(instrument_key, None)
+        self._minute_state.pop(instrument_key, None)
+
+    def on_minute(self, minute: MinuteCandle) -> list[Candle]:
+        """Aggregate authoritative Upstox I1 snapshots; volume is minute total, not tick delta."""
+        key = minute.instrument_key
+        state = self._minute_state.setdefault(key, {"current": None, "bucket": None, "minutes": []})
+        current = state["current"]
+        if current is None:
+            state["current"] = minute
+            return []
+        if minute.start < current.start:
+            return []
+        if minute.start == current.start:
+            # Feed updates are snapshots of the same minute: replace open/close/volume,
+            # while retaining observed extremes in case the provider snapshot regresses.
+            state["current"] = MinuteCandle(
+                key, minute.start, current.open,
+                max(current.high, minute.high), min(current.low, minute.low),
+                minute.close, max(current.volume, minute.volume)
+            )
+            return []
+        emitted = self._accept_authoritative_minute(current, state)
+        state["current"] = minute
+        return emitted
+
+    def _accept_authoritative_minute(self, minute: MinuteCandle, state: dict) -> list[Candle]:
+        bucket = minute.start.replace(minute=(minute.start.minute // 5) * 5, second=0, microsecond=0)
+        active = state["bucket"]
+        if active is None:
+            state["bucket"] = bucket
+            state["minutes"] = [minute]
+            return []
+        if bucket != active:
+            prior = state["minutes"]
+            result = []
+            if len(prior) == 5 and all(
+                prior[i].start == active + timedelta(minutes=i) for i in range(5)
+            ):
+                result.append(Candle(
+                    minute.instrument_key, active, prior[0].open,
+                    max(x.high for x in prior), min(x.low for x in prior),
+                    prior[-1].close, sum(x.volume for x in prior)
+                ))
+            state["bucket"] = bucket
+            state["minutes"] = [minute]
+            return result
+        prior = state["minutes"]
+        if minute.start != prior[-1].start + timedelta(minutes=1):
+            # A missing I1 interval invalidates the entire 5m bucket.
+            state["minutes"] = [minute]
+            state["bucket"] = bucket
+            return []
+        state["minutes"].append(minute)
+        return []
 
     def on_tick(self, instrument_key: str, ltp: float, ltt_ms: int, vtt: int) -> list[Candle]:
         if ltp <= 0 or ltt_ms <= 0 or vtt < 0:
