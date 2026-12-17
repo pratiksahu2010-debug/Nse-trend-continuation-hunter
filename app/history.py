@@ -60,11 +60,23 @@ async def fetch_history_for_instrument(
 ) -> list[Candle]:
     key = quote(instrument_key, safe="")
     url = f"{HISTORY_URL}/{key}/minutes/5/{to_date.isoformat()}/{from_date.isoformat()}"
-    response = await client.get(
-        url,
-        headers={"Authorization": f"Bearer {access_token}", "Accept": "application/json"},
-    )
-    response.raise_for_status()
+    headers = {"Authorization": f"Bearer {access_token}", "Accept": "application/json"}
+    response = None
+    for attempt in range(3):
+        try:
+            response = await client.get(url, headers=headers)
+        except httpx.TransportError:
+            if attempt == 2:
+                raise
+            await asyncio.sleep(float(2 ** attempt))
+            continue
+        if response.status_code in RETRYABLE_STATUS and attempt < 2:
+            await asyncio.sleep(_retry_delay(response, attempt))
+            continue
+        response.raise_for_status()
+        break
+    if response is None:
+        raise RuntimeError("Historical API request failed without a response")
     payload = response.json()
     if payload.get("status") != "success":
         raise RuntimeError(f"Upstox historical API returned status={payload.get('status')!r}")
@@ -85,9 +97,10 @@ async def warmup_history(
         raise ValueError("Minute history lookback must be between 1 and 30 calendar days")
     today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
     from_date = today - timedelta(days=lookback_days)
-    semaphore = asyncio.Semaphore(max(1, min(concurrency, 10)))
+    workers = max(1, min(concurrency, 10))
+    semaphore = asyncio.Semaphore(workers)
     counts: dict[str, int] = {}
-    limits = httpx.Limits(max_connections=concurrency, max_keepalive_connections=concurrency)
+    limits = httpx.Limits(max_connections=workers, max_keepalive_connections=workers)
     timeout = httpx.Timeout(20.0, connect=8.0)
     async with httpx.AsyncClient(timeout=timeout, limits=limits, follow_redirects=True) as client:
         async def one(key: str):
