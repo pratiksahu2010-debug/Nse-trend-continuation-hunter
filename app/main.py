@@ -13,11 +13,9 @@ runtime = MarketRuntime()
 
 @asynccontextmanager
 async def lifespan(app):
-    if settings.orders_enabled or not settings.signal_only:
-        raise RuntimeError("This service is permanently signal-only; orders are disabled.")
-    if settings.database_url:
-        await init_db()
+    settings.validate_runtime()
     try:
+        await init_db()
         await runtime.start()
         yield
     finally:
@@ -25,25 +23,31 @@ async def lifespan(app):
         await close_db()
 
 
-app = FastAPI(title="NSE Trend Continuation Hunter", version="0.3.0", lifespan=lifespan)
+app = FastAPI(title="NSE Trend Continuation Hunter", version="0.4.0", lifespan=lifespan)
 
 
 @app.get("/ping")
 async def ping():
-    # Health endpoint only. Never scans, polls or creates alerts.
+    # Render liveness endpoint only. Never scans, polls or creates alerts.
     return {"status": "ok", "mode": "SIGNAL_ONLY", "orders_enabled": False}
 
 
 @app.get("/health")
 async def health():
+    ingestion = runtime.health()
+    ready = bool(
+        runtime.started
+        and ingestion["websocket_connected"]
+        and ingestion["resolved_instruments"] > 0
+    )
     return {
-        "service": "up",
+        "service": "ready" if ready else "not_ready",
         "database_configured": bool(settings.database_url),
         "upstox_token_configured": bool(settings.upstox_access_token),
         "watchlist_count": len(settings.symbols),
         "signal_only": True,
         "orders_enabled": False,
-        "market_ingestion": runtime.health(),
+        "market_ingestion": ingestion,
         "strategy_engine_enabled": runtime.started,
         "telegram_alerts_enabled": bool(settings.telegram_bot_token and settings.telegram_chat_id),
     }
@@ -51,4 +55,4 @@ async def health():
 
 @app.get("/")
 async def root():
-    return {"service": "NSE Trend Continuation Hunter", "version": "0.3.0"}
+    return {"service": "NSE Trend Continuation Hunter", "version": "0.4.0"}
