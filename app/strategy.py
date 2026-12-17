@@ -48,6 +48,22 @@ def _context15(df):
     if z.close.iloc[-1] < e.iloc[-1] and e.iloc[-1] <= e.iloc[-2]:
         return "BEAR"
     return "NEUTRAL"
+def _score_continuation(r, p, side: str, ctx: str, body: float) -> int:
+    """Dynamic 100-point quality score; hard gates remain in each module."""
+    aligned_context = (ctx == "BULL" and side == "CALL") or (ctx == "BEAR" and side == "PUT")
+    score = 15  # EMA trend and structure (mandatory gate)
+    score += 10  # VWAP alignment (mandatory gate)
+    score += 10  # directional DI agreement (mandatory gate)
+    score += 6 if r.adx < 25 else 10 if r.adx < 30 else 15
+    score += 5 if r.adx > p.adx else 0
+    score += 6 if r.rvol < 1.3 else 10 if r.rvol < 1.8 else 15
+    score += 5 if body < 0.65 else 8 if body < 0.80 else 10
+    score += 10 if aligned_context else 5
+    extension = abs(float(r.close) - float(r.ema9)) / max(float(r.atr), 1e-9)
+    score += 10 if extension <= 1.2 else 7 if extension <= 1.5 else 4
+    return min(int(score), 100)
+
+
 def _fresh_breakout(x: pd.DataFrame, side: str) -> bool:
     """Require a new 3-bar break, not another alert in an already extended leg."""
     if len(x) < 5:
@@ -78,12 +94,7 @@ def evaluate(df:pd.DataFrame,symbol:str,min_score:int=75):
       ("CALL",bull,_fresh_breakout(x,"CALL"),ctx in ("BULL","NEUTRAL")),
       ("PUT",bear,_fresh_breakout(x,"PUT"),ctx in ("BEAR","NEUTRAL"))):
         if not (trend and breakout and ctx_ok and body>=.45 and ext<=1.8):continue
-        score=20+(15 if ctx in ("BULL","BEAR") else 7)+10+10+15+10+5
-        score+=5 if r.adx>=25 else 0
-        score+=3 if r.adx>p.adx else 0
-        score+=5 if r.rvol>=1.3 else 0
-        score+=5 if body>=.65 else 0
-        score=min(score,100)
+        score=_score_continuation(r,p,side,ctx,body)
         if score<min_score:continue
         if side=="CALL":
             stop=min(float(r.low),float(r.close-1.2*r.atr)); risk=float(r.close-stop)
