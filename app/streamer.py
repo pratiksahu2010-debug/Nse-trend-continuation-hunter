@@ -8,7 +8,7 @@ from typing import Any
 
 import upstox_client
 
-from app.upstox_feed import extract_tick
+from app.upstox_feed import extract_minute_candle
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +49,7 @@ class UpstoxMarketStreamer:
         self,
         access_token: str,
         instrument_keys: list[str],
-        on_tick: Callable[[str, tuple[float, int, int]], None],
+        on_minute: Callable[[str, Any], None],
         on_gap: Callable[[str], None] | None = None,
     ):
         if not access_token:
@@ -59,7 +59,7 @@ class UpstoxMarketStreamer:
         if len(instrument_keys) > 2000:
             raise ValueError("Upstox full-feed subscription limit exceeded (2000)")
         self.instrument_keys = list(dict.fromkeys(instrument_keys))
-        self.on_tick = on_tick
+        self.on_minute = on_minute
         self.on_gap = on_gap
         config = upstox_client.Configuration()
         config.access_token = access_token
@@ -89,9 +89,9 @@ class UpstoxMarketStreamer:
             for key, feed in feeds.items():
                 if key not in self.instrument_keys or not isinstance(feed, dict):
                     continue
-                tick = extract_tick(key, feed)
-                if tick is not None:
-                    self.on_tick(key, tick)
+                minute = extract_minute_candle(key, feed)
+                if minute is not None:
+                    self.on_minute(key, minute)
         except Exception:
             logger.exception("Rejected malformed Upstox V3 market message")
 
