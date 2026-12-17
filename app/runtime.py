@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 
 from app.config import settings
 from app.database import insert_candle
+from app.engine import alert_retry_loop, process_closed_candle
 from app.instruments import resolve_symbols
 from app.history import warmup_history
 from app.streamer import UpstoxMarketStreamer
@@ -25,6 +26,8 @@ class MarketRuntime:
         self.builder = ClosedFiveMinuteBuilder()
         self.streamer: UpstoxMarketStreamer | None = None
         self.worker: asyncio.Task | None = None
+        self.alert_worker: asyncio.Task | None = None
+        self.symbol_by_key: dict[str, str] = {}
         self.last_tick_at: dict[str, datetime] = {}
         self.resolved_count = 0
         self.history_counts: dict[str, int] = {}
@@ -32,6 +35,8 @@ class MarketRuntime:
         self.started = False
 
     async def start(self) -> None:
+        if settings.database_url and settings.telegram_bot_token and settings.telegram_chat_id:
+            self.alert_worker = asyncio.create_task(alert_retry_loop(), name="telegram-alert-retry")
         if not (settings.database_url and settings.upstox_access_token and settings.symbols):
             logger.warning("Market ingestion disabled: DATABASE_URL, UPSTOX_ACCESS_TOKEN and WATCHLIST_SYMBOLS are all required")
             return
@@ -40,6 +45,7 @@ class MarketRuntime:
             logger.error("Market ingestion not started: no watchlist instruments resolved")
             return
         self.resolved_count = len(resolved)
+        self.symbol_by_key = {key: symbol for symbol, key in resolved.items()}
         self.history_counts = await warmup_history(
             settings.upstox_access_token, list(resolved.values()), insert_candle
         )
@@ -67,7 +73,9 @@ class MarketRuntime:
         self.worker = asyncio.create_task(self._consume(), name="market-candle-persistence")
         await self.streamer.start()
         self.started = True
-        logger.info("Market ingestion started for %d resolved instruments; alerts are not wired in this stage", self.resolved_count)
+        if settings.telegram_bot_token and settings.telegram_chat_id and self.alert_worker is None:
+            self.alert_worker = asyncio.create_task(alert_retry_loop(), name="telegram-alert-retry")
+        logger.info("Market ingestion started for %d resolved instruments", self.resolved_count)
 
     async def _consume(self) -> None:
         while True:
@@ -77,6 +85,10 @@ class MarketRuntime:
                 for candle in self.builder.on_tick(key, ltp, ltt_ms, vtt):
                     await insert_candle(candle)
                     logger.info("Persisted closed 5m candle %s %s", key, candle.start.isoformat())
+                    try:
+                        await process_closed_candle(key, self.symbol_by_key.get(key, key), candle)
+                    except Exception:
+                        logger.exception("Strategy evaluation failed for %s at %s", key, candle.start.isoformat())
             except Exception:
                 logger.exception("Failed to process/persist market data for %s", key)
                 self.builder.reset(key)
@@ -86,12 +98,13 @@ class MarketRuntime:
     async def stop(self) -> None:
         if self.streamer:
             await self.streamer.stop()
-        if self.worker:
-            self.worker.cancel()
-            try:
-                await self.worker
-            except asyncio.CancelledError:
-                pass
+        for task in (self.worker, self.alert_worker):
+            if task:
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
         self.started = False
 
     def health(self) -> dict:
