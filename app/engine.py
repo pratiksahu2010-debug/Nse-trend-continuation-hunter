@@ -67,5 +67,8 @@ async def deliver_pending_alerts() -> int:
 
 async def alert_retry_loop():
     while True:
-        await deliver_pending_alerts()
+        try:
+            await deliver_pending_alerts()
+        except Exception:
+            logger.exception("Telegram outbox worker failed; will retry")
         await asyncio.sleep(5)
