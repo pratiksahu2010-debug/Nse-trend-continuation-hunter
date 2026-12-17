@@ -16,10 +16,7 @@ logger = logging.getLogger(__name__)
 
 
 class MarketRuntime:
-    """Live feed -> bounded queue -> closed 5m OHLCV -> Neon persistence.
-
-    This stage intentionally does not evaluate strategies or send alerts yet.
-    """
+    """Live Upstox feed, completed-bar persistence, strategy evaluation and alerts."""
 
     def __init__(self):
         self.queue: asyncio.Queue = asyncio.Queue(maxsize=10000)
