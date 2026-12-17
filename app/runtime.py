@@ -96,7 +96,7 @@ class MarketRuntime:
             on_gap=reset_after_gap,
         )
         self.worker = asyncio.create_task(self._consume(), name="market-candle-persistence")
-        self.streamer.start()
+        await self.streamer.start()
         self.alert_worker = asyncio.create_task(alert_retry_loop(), name="telegram-alert-retry")
 
         # Do not mark the runtime started merely because a connection task exists.
