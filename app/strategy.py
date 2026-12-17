@@ -22,7 +22,10 @@ class Candidate:
     vwap:float
     context15:str
     reasons:list[str]
-    def payload(self): return asdict(self)
+    def payload(self):
+        data = asdict(self)
+        data["candle_time"] = self.candle_time.isoformat()
+        return data
 
 def _context15(df):
     z=df.set_index("start").resample("15min",label="left",closed="left").agg(
