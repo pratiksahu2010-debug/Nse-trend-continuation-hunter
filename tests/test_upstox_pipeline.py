@@ -10,9 +10,10 @@ def test_resolver_only_maps_current_fno_underlyings_and_indices():
         {"segment":"NSE_FO","instrument_type":"FUT","underlying_symbol":"RELIANCE","instrument_key":"NSE_FO|REL","expiry":int(datetime(2027,1,28,tzinfo=timezone.utc).timestamp()*1000)},
         {"segment":"NSE_EQ","instrument_type":"EQ","trading_symbol":"SMALLCAP","instrument_key":"NSE_EQ|SMALL"},
         {"segment":"NSE_INDEX","instrument_type":"INDEX","trading_symbol":"NIFTY 50","instrument_key":"NSE_INDEX|Nifty 50"},
+        {"segment":"NSE_FO","instrument_type":"FUT","underlying_symbol":"NIFTY","instrument_key":"NSE_FO|NIFTY-FUT","expiry":int(datetime(2027,1,28,tzinfo=timezone.utc).timestamp()*1000)},
     ]
     resolved, missing = resolve_watchlist(rows, ["RELIANCE","SMALLCAP","NIFTY 50"], today)
-    assert resolved == {"NIFTY 50":"NSE_INDEX|Nifty 50","RELIANCE":"NSE_EQ|REL"}
+    assert resolved == {"NIFTY 50":"NSE_FO|NIFTY-FUT","RELIANCE":"NSE_EQ|REL"}
     assert missing == ["SMALLCAP"]
 
 
