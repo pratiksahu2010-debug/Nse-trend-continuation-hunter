@@ -50,6 +50,7 @@ class UpstoxMarketStreamer:
         access_token: str,
         instrument_keys: list[str],
         on_tick: Callable[[str, tuple[float, int, int]], None],
+        on_gap: Callable[[str], None] | None = None,
     ):
         if not access_token:
             raise ValueError("UPSTOX_ACCESS_TOKEN is required")
@@ -59,6 +60,7 @@ class UpstoxMarketStreamer:
             raise ValueError("Upstox full-feed subscription limit exceeded (2000)")
         self.instrument_keys = list(dict.fromkeys(instrument_keys))
         self.on_tick = on_tick
+        self.on_gap = on_gap
         config = upstox_client.Configuration()
         config.access_token = access_token
         client = upstox_client.ApiClient(config)
@@ -98,7 +100,13 @@ class UpstoxMarketStreamer:
         logger.warning("Upstox V3 feed closed: %s", args)
 
     def _on_reconnecting(self, *args):
-        logger.warning("Upstox V3 feed reconnecting; downstream must invalidate partial bars")
+        logger.warning("Upstox V3 feed reconnecting; invalidating partial candle state")
+        if self.on_gap:
+            for key in self.instrument_keys:
+                try:
+                    self.on_gap(key)
+                except Exception:
+                    logger.exception("Failed to invalidate partial state for %s", key)
 
     async def start(self) -> None:
         if self._connect_task and not self._connect_task.done():
