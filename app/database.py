@@ -84,6 +84,6 @@ async def mark_alert_failed(signal_id,error):
  async with pool.acquire() as c:
   async with c.transaction():
    await c.execute("""UPDATE telegram_outbox SET attempts=attempts+1,
-    next_attempt=NOW()+(LEAST(300,5*power(2,attempts)) * INTERVAL '1 second'),
+    next_attempt=NOW()+make_interval(secs => LEAST(300.0,5.0*power(2,attempts))::double precision),
     last_error=$2 WHERE signal_id=$1 AND status='PENDING'""",signal_id,str(error)[:1000])
    await c.execute("UPDATE signals SET status='ALERT_PENDING' WHERE id=$1",signal_id)
