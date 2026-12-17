@@ -3,6 +3,21 @@ import pandas as pd
 from app.strategy import Candidate,_context15
 from app.indicators import calculate
 
+
+def _trend_established(z: pd.DataFrame, direction: str) -> bool:
+    """Require directional alignment before the breakout candle, not just after it."""
+    if len(z) < 3:
+        return False
+    recent = z.tail(3)
+    if direction == "CALL":
+        aligned = (recent.ema9 > recent.ema21) & (recent.close > recent.vwap) & (recent.di_plus > recent.di_minus)
+        slope = float(z.ema21.iloc[-1]) > float(z.ema21.iloc[0])
+    else:
+        aligned = (recent.ema9 < recent.ema21) & (recent.close < recent.vwap) & (recent.di_minus > recent.di_plus)
+        slope = float(z.ema21.iloc[-1]) < float(z.ema21.iloc[0])
+    return int(aligned.sum()) >= 2 and slope and float(recent.adx.iloc[-1]) >= 18
+
+
 def evaluate_consolidation(df:pd.DataFrame,symbol:str,min_score:int=75):
     if len(df)<90:return []
     x=calculate(df).dropna()
@@ -21,9 +36,9 @@ def evaluate_consolidation(df:pd.DataFrame,symbol:str,min_score:int=75):
     n,top,bottom=found
     body=abs(float(r.close-r.open))/max(float(r.high-r.low),1e-9)
     direction=None
-    if r.close>top and r.ema9>r.ema21 and r.ema21>p.ema21 and r.close>r.vwap and r.di_plus>r.di_minus and ctx in ("BULL","NEUTRAL"):
+    if _trend_established(z,"CALL") and r.close>top and r.ema9>r.ema21 and r.ema21>p.ema21 and r.close>r.vwap and r.di_plus>r.di_minus and ctx in ("BULL","NEUTRAL"):
         direction="CALL"
-    elif r.close<bottom and r.ema9<r.ema21 and r.ema21<p.ema21 and r.close<r.vwap and r.di_minus>r.di_plus and ctx in ("BEAR","NEUTRAL"):
+    elif _trend_established(z,"PUT") and r.close<bottom and r.ema9<r.ema21 and r.ema21<p.ema21 and r.close<r.vwap and r.di_minus>r.di_plus and ctx in ("BEAR","NEUTRAL"):
         direction="PUT"
     if not direction or body<.5 or abs(r.close-r.ema9)/r.atr>1.8:return []
     score=20+(15 if ctx in ("BULL","BEAR") else 7)+10+10+15+10+5
