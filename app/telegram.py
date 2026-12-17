@@ -3,7 +3,7 @@ from app.config import settings
 
 async def notify(s,signal_id):
  if not settings.telegram_bot_token or not settings.telegram_chat_id:return False
- side="🟩 BUY CALL (CE)" if s.direction=="CALL" else "🟥 BUY PUT (PE)"
+ side="🟩 BULLISH — CALL BIAS" if s.direction=="CALL" else "🟥 BEARISH — PUT BIAS"
  msg=(f"{side}\nUnderlying: {s.symbol}\nEngine: {s.module}\nScore: {s.score}/100\n"
       f"Underlying reference: {s.reference_entry:.2f}\nUnderlying SL: {s.underlying_stop:.2f}\n"
       f"Underlying T1: {s.target1:.2f} | T2: {s.target2:.2f}\nADX: {s.adx:.1f} | RVOL: {s.rvol:.2f}\n"
