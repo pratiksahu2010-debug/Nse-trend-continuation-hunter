@@ -74,8 +74,10 @@ class UpstoxMarketStreamer:
         self.streamer.on("close", self._on_close)
         self.streamer.on("reconnecting", self._on_reconnecting)
         self._connect_task: asyncio.Task | None = None
+        self.connected = False
 
     def _on_open(self, *args):
+        self.connected = True
         logger.info("Upstox V3 market feed connected; subscribed=%d", len(self.instrument_keys))
 
     def _on_message(self, message):
@@ -97,9 +99,11 @@ class UpstoxMarketStreamer:
         logger.error("Upstox V3 feed error: %s", error)
 
     def _on_close(self, *args):
+        self.connected = False
         logger.warning("Upstox V3 feed closed: %s", args)
 
     def _on_reconnecting(self, *args):
+        self.connected = False
         logger.warning("Upstox V3 feed reconnecting; invalidating partial candle state")
         if self.on_gap:
             for key in self.instrument_keys:
