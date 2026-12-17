@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from app.instruments import resolve_watchlist
-from app.upstox_feed import ClosedFiveMinuteBuilder, extract_tick
+from app.upstox_feed import ClosedFiveMinuteBuilder, extract_tick, extract_minute_candle, MinuteCandle
 
 
 def test_resolver_only_maps_current_fno_underlyings_and_indices():
@@ -71,3 +71,45 @@ def test_builder_discards_partial_bar_after_out_of_order_tick():
     # Out-of-order timestamp must not mutate the active candle.
     assert builder.on_tick(key,99,base+30_000,1002) == []
     assert builder.on_tick(key,102,base+120_000,1003) == []
+
+
+def test_extract_authoritative_i1_minute_ohlcv():
+    ts = int(datetime(2026,12,17,4,0,tzinfo=timezone.utc).timestamp()*1000)
+    feed = {"fullFeed":{"marketFF":{"marketOHLC":{"ohlc":[
+        {"interval":"1d","ts":ts-86400000,"open":95,"high":105,"low":90,"close":100,"vol":9999},
+        {"interval":"I1","ts":str(ts),"open":"100","high":"102","low":"99","close":"101","vol":"45"}
+    ]}}}}
+    minute = extract_minute_candle("NSE_EQ|TEST", feed)
+    assert minute is not None
+    assert minute.start == datetime(2026,12,17,4,0,tzinfo=timezone.utc)
+    assert (minute.open,minute.high,minute.low,minute.close,minute.volume) == (100,102,99,101,45)
+
+
+def test_authoritative_i1_builder_emits_complete_5m_with_exact_minute_volumes():
+    builder = ClosedFiveMinuteBuilder()
+    key = "NSE_EQ|TEST"
+    base = datetime(2026,12,17,4,0,tzinfo=timezone.utc)
+    out = []
+    for i in range(6):
+        start = base + __import__("datetime").timedelta(minutes=i)
+        minute = MinuteCandle(key,start,100+i,102+i,99+i,101+i,10+i)
+        out.extend(builder.on_minute(minute))
+    assert len(out) == 1
+    candle = out[0]
+    assert candle.start == base
+    assert candle.open == 100
+    assert candle.high == 106
+    assert candle.low == 99
+    assert candle.close == 105
+    assert candle.volume == sum(range(10,15))
+
+
+def test_authoritative_i1_builder_rejects_missing_minute():
+    builder = ClosedFiveMinuteBuilder()
+    key = "NSE_EQ|TEST"
+    base = datetime(2026,12,17,4,0,tzinfo=timezone.utc)
+    out = []
+    for i in [0,1,3,4,5]:
+        start = base + __import__("datetime").timedelta(minutes=i)
+        out.extend(builder.on_minute(MinuteCandle(key,start,100,101,99,100,10)))
+    assert out == []
