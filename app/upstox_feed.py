@@ -85,6 +85,10 @@ class ClosedFiveMinuteBuilder:
         if state is not None:
             state["last_vtt"] = None
 
+    def reset(self, instrument_key: str) -> None:
+        """Discard partial minute/5m state after a feed gap or reconnect."""
+        self._state.pop(instrument_key, None)
+
     def on_tick(self, instrument_key: str, ltp: float, ltt_ms: int, vtt: int) -> list[Candle]:
         if ltp <= 0 or ltt_ms <= 0 or vtt < 0:
             return []
