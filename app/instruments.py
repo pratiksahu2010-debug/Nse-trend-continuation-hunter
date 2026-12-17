@@ -98,8 +98,29 @@ async def load_nse_instruments(url: str = NSE_BOD_URL) -> list[dict]:
     """Download and parse the official daily NSE BOD master."""
     timeout = httpx.Timeout(30.0, connect=10.0)
     async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
-        response = await client.get(url, headers={"Accept": "application/json"})
-        response.raise_for_status()
+        response = None
+        for attempt in range(3):
+            try:
+                response = await client.get(url, headers={"Accept": "application/json"})
+            except httpx.TransportError:
+                if attempt == 2:
+                    raise
+                import asyncio
+                await asyncio.sleep(float(2 ** attempt))
+                continue
+            if response.status_code in {429, 500, 502, 503, 504} and attempt < 2:
+                raw_delay = response.headers.get("Retry-After", "")
+                try:
+                    delay = max(0.0, min(float(raw_delay), 10.0))
+                except (TypeError, ValueError):
+                    delay = float(2 ** attempt)
+                import asyncio
+                await asyncio.sleep(delay)
+                continue
+            response.raise_for_status()
+            break
+        if response is None:
+            raise RuntimeError("Instrument-master request failed without a response")
         raw = response.content
     return decode_master_payload(raw)
     
