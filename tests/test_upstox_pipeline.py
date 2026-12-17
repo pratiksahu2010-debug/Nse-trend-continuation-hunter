@@ -60,3 +60,14 @@ def test_feed_reset_discards_partial_bar_state():
         out += builder.on_tick(key,110+minute,base+minute*60_000,2000+minute)
     assert len(out) == 1
     assert out[0].volume == 4
+
+
+def test_builder_discards_partial_bar_after_out_of_order_tick():
+    builder = ClosedFiveMinuteBuilder()
+    key = "NSE_EQ|TEST"
+    base = int(datetime(2026,12,17,4,0,tzinfo=timezone.utc).timestamp()*1000)
+    builder.on_tick(key,100,base,1000)
+    builder.on_tick(key,101,base+60_000,1001)
+    # Out-of-order timestamp must not mutate the active candle.
+    assert builder.on_tick(key,99,base+30_000,1002) == []
+    assert builder.on_tick(key,102,base+120_000,1003) == []
