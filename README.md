@@ -48,3 +48,12 @@ The replay evaluates only information available through each completed candle, e
 - T1 touched is diagnostic only; the replay does not model partial exits. Costs are a single round-trip basis-point assumption on underlying notional, not broker-specific charges or option bid/ask spreads.
 - Upstox historical-candle and instrument-master downloads retry transient transport errors, HTTP 429 and common 5xx responses up to three attempts, respecting a bounded Retry-After delay.
 - Backtest CSV timestamps without an explicit timezone are rejected rather than silently interpreted as UTC.
+
+
+## Production startup gates added
+- `APP_ENV=production` now requires Neon/PostgreSQL with `sslmode=require` or stronger, Upstox credentials, Telegram credentials and a non-empty watchlist. Missing integrations stop startup instead of leaving a green but inactive service.
+- Production startup requires at least 90 completed historical 5m candles for every resolved instrument and a confirmed Upstox V3 WebSocket connection.
+- The live evaluator rejects a recent 90-bar window containing missing intraday bars, invalid timestamps or off-session candles.
+- Historical warm-up rejects timezone-naive timestamps and out-of-session/weekend candles.
+- `/ping` remains a liveness-only endpoint. `/health` reports readiness separately.
+- Render Free remains a smoke-test tier only: it can sleep and cannot guarantee continuous market-hours feed coverage. Use an always-on worker/service for production signal coverage.
