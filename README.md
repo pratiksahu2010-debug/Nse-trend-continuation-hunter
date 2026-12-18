@@ -57,3 +57,14 @@ The replay evaluates only information available through each completed candle, e
 - Historical warm-up rejects timezone-naive timestamps and out-of-session/weekend candles.
 - `/ping` remains a liveness-only endpoint. `/health` reports readiness separately.
 - Render Free remains a smoke-test tier only: it can sleep and cannot guarantee continuous market-hours feed coverage. Use an always-on worker/service for production signal coverage.
+
+
+## Default 70-symbol NSE F&O universe
+
+The default scanner universe contains 70 liquid, widely followed NSE F&O underlyings across banking/financials, IT, telecom, industrials, energy, consumer, auto, pharma and metals. The six original core symbols are retained. The configured list is a starting universe, not a promise that every symbol is currently eligible or equally liquid.
+
+`RELIANCE, HDFCBANK, ICICIBANK, SBIN, INFY, TCS, AXISBANK, KOTAKBANK, INDUSINDBK, BAJFINANCE, BAJAJFINSV, SHRIRAMFIN, CHOLAFIN, MUTHOOTFIN, PFC, RECLTD, BHARTIARTL, LT, ADANIENT, ADANIPORTS, ADANIPOWER, NTPC, POWERGRID, ONGC, COALINDIA, ITC, HINDUNILVR, NESTLEIND, BRITANNIA, TATACONSUM, TITAN, TRENT, ASIANPAINT, ULTRACEMCO, GRASIM, MARUTI, M&M, TMPV, BAJAJ-AUTO, EICHERMOT, HEROMOTOCO, TVSMOTOR, ASHOKLEY, SUNPHARMA, DRREDDY, CIPLA, DIVISLAB, APOLLOHOSP, TATASTEEL, JSWSTEEL, HINDALCO, VEDL, JINDALSTEL, BEL, HAL, BHEL, SIEMENS, ABB, POLYCAB, WIPRO, TECHM, HCLTECH, LTIM, PERSISTENT, CUMMINSIND, AMBUJACEM, ACC, BHARATFORG, DLF, GODREJCP`
+
+The default `MAX_SYMBOLS` cap is 70 (hard configurable ceiling 100). `WATCHLIST_SYMBOLS` overrides the default list; `MAX_SYMBOLS` can deliberately reduce the active count. At startup, the resolver checks each stock against the official daily NSE instrument master and requires a corresponding active futures underlying before the equity instrument is subscribed. Any unresolved symbol in production blocks readiness rather than silently reducing the watchlist. Refresh the official instrument master daily and review NSE F&O additions/removals before changing the list.
+
+Scale in production by monitoring per-symbol tick freshness, completed-bar coverage, missing-minute counts, queue age/drops, CPU/memory and reconnect frequency. A 70-symbol configuration is not a claim of 70-symbol feed quality until it has passed a full market-session soak test. Keep signal-only mode enabled and order placement disabled.
