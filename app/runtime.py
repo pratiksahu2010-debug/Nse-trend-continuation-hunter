@@ -31,6 +31,12 @@ class MarketRuntime:
         self._drop_before: dict[str, int] = {}
         self._seq_lock = threading.Lock()
         self.received_minute_updates = 0
+        self.discarded_minute_updates = 0
+        self.queue_drops = 0
+        self.persistence_failures = 0
+        self.last_persistence_error: str | None = None
+        self.ingestion_failures = 0
+        self.last_ingestion_error: str | None = None
         self.processed_minute_updates = 0
         self.completed_5m_candles = 0
         self.strategy_invocations = 0
@@ -108,6 +114,8 @@ class MarketRuntime:
                     self.queue.put_nowait((key, minute, seq))
                 except asyncio.QueueFull:
                     self._drop_before[key] = max(self._drop_before.get(key, 0), seq)
+                    self.queue_drops += 1
+                    self.discarded_minute_updates += 1
                     self.builder.reset(key)
                     logger.error("Market tick queue full; invalidated buffered ticks for %s", key)
 
@@ -155,12 +163,20 @@ class MarketRuntime:
             key, minute, seq = await self.queue.get()
             try:
                 if seq <= self._drop_before.get(key, 0):
+                    self.discarded_minute_updates += 1
                     self.builder.reset(key)
                     continue
                 self.last_tick_at[key] = datetime.now(timezone.utc)
                 self.processed_minute_updates += 1
                 for candle in self.builder.on_minute(minute):
-                    await insert_candle(candle)
+                    try:
+                        await insert_candle(candle)
+                    except Exception as exc:
+                        self.persistence_failures += 1
+                        self.last_persistence_error = type(exc).__name__
+                        logger.exception("Failed to persist closed 5m candle for %s", key)
+                        self.builder.reset(key)
+                        continue
                     self.completed_5m_candles += 1
                     self.last_completed_candle_at = candle.start
                     logger.info("Persisted closed 5m candle %s %s", key, candle.start.isoformat())
@@ -174,8 +190,10 @@ class MarketRuntime:
                         self.strategy_failures += 1
                         self.last_strategy_error = type(exc).__name__
                         logger.exception("Strategy evaluation failed for %s at %s", key, candle.start.isoformat())
-            except Exception:
-                logger.exception("Failed to process/persist market data for %s", key)
+            except Exception as exc:
+                self.ingestion_failures += 1
+                self.last_ingestion_error = type(exc).__name__
+                logger.exception("Failed to process market data for %s", key)
                 self.builder.reset(key)
             finally:
                 self.queue.task_done()
@@ -199,6 +217,15 @@ class MarketRuntime:
     def processing_health(self) -> dict:
         return {
             "received_minute_updates": self.received_minute_updates,
+            "discarded_minute_updates": self.discarded_minute_updates,
+            "queue_drops": self.queue_drops,
+            "persistence_failures": self.persistence_failures,
+            "last_persistence_error": self.last_persistence_error,
+            "ingestion_failures": self.ingestion_failures,
+            "last_ingestion_error": self.last_ingestion_error,
+            "market_worker_running": bool(self.worker and not self.worker.done()),
+            "telegram_worker_running": bool(self.alert_worker and not self.alert_worker.done()),
+            "queue_depth": self.queue.qsize(),
             "processed_minute_updates": self.processed_minute_updates,
             "completed_5m_candles": self.completed_5m_candles,
             "strategy_invocations": self.strategy_invocations,
