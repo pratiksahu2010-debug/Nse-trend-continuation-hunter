@@ -119,6 +119,8 @@ async def health():
             "queue_drops": 0,
             "persistence_failures": 0,
             "last_persistence_error": None,
+            "ingestion_failures": 0,
+            "last_ingestion_error": None,
             "market_worker_running": False,
             "telegram_worker_running": False,
             "queue_depth": 0,
