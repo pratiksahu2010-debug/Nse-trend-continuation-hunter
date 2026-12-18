@@ -115,6 +115,13 @@ async def health():
         "strategy_engine_enabled": bool(runtime is not None and runtime.started),
         "market_processing": runtime.processing_health() if runtime is not None else {
             "received_minute_updates": 0,
+            "discarded_minute_updates": 0,
+            "queue_drops": 0,
+            "persistence_failures": 0,
+            "last_persistence_error": None,
+            "market_worker_running": False,
+            "telegram_worker_running": False,
+            "queue_depth": 0,
             "processed_minute_updates": 0,
             "completed_5m_candles": 0,
             "strategy_invocations": 0,
