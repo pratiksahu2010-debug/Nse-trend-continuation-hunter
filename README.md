@@ -68,3 +68,8 @@ The default scanner universe contains 70 liquid, widely followed NSE F&O underly
 The default `MAX_SYMBOLS` cap is 70 (hard configurable ceiling 100). `WATCHLIST_SYMBOLS` overrides the default list; `MAX_SYMBOLS` can deliberately reduce the active count. At startup, the resolver checks each stock against the official daily NSE instrument master and requires a corresponding active futures underlying before the equity instrument is subscribed. Any unresolved symbol in production blocks readiness rather than silently reducing the watchlist. Refresh the official instrument master daily and review NSE F&O additions/removals before changing the list.
 
 Scale in production by monitoring per-symbol tick freshness, completed-bar coverage, missing-minute counts, queue age/drops, CPU/memory and reconnect frequency. A 70-symbol configuration is not a claim of 70-symbol feed quality until it has passed a full market-session soak test. Keep signal-only mode enabled and order placement disabled.
+
+
+### December 2026 instrument-master corrections
+
+The first 70-symbol resolver run correctly rejected `ACC` and `LTIM`: NSE discontinued ACC derivatives from August 2025, and NSE changed LTIMindtree's trading symbol from `LTIM` to `LTM` effective February 27, 2026. The watchlist now uses `APOLLOTYRE` as the replacement F&O underlying and `LTM` for the renamed IT company. These names still must resolve against the daily Upstox/NSE instrument master at each startup.
