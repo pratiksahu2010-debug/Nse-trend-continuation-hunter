@@ -47,7 +47,7 @@ async def test_runtime_initialization_failure_is_captured_without_crashing_lifes
     async def close_database():
         return None
 
-    monkeypatch.setattr(main.settings, "validate_runtime", lambda: None)
+    monkeypatch.setattr(main.settings.__class__, "validate_runtime", lambda self: None)
     monkeypatch.setattr(main, "init_db", fail_init_db)
     monkeypatch.setattr(main.runtime, "stop", stop_runtime)
     monkeypatch.setattr(main, "close_db", close_database)
