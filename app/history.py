@@ -101,6 +101,7 @@ async def warmup_history(
     persist,
     lookback_days: int = 10,
     concurrency: int = 5,
+    persist_many=None,
 ) -> dict[str, int]:
     """Fetch 5m history with bounded concurrency; persist only complete bars."""
     if not access_token:
@@ -118,8 +119,11 @@ async def warmup_history(
         async def one(key: str):
             async with semaphore:
                 candles = await fetch_history_for_instrument(client, access_token, key, from_date, today)
-                for candle in candles:
-                    await persist(candle)
+                if persist_many is not None:
+                    await persist_many(candles)
+                else:
+                    for candle in candles:
+                        await persist(candle)
                 counts[key] = len(candles)
                 logger.info("Historical warm-up %s: %d completed 5m candles", key, len(candles))
 
