@@ -36,6 +36,10 @@ class MarketRuntime:
         self.strategy_invocations = 0
         self.signals_created = 0
         self.strategy_failures = 0
+        self.telegram_delivery_attempts = 0
+        self.telegram_deliveries_sent = 0
+        self.telegram_delivery_failures = 0
+        self.last_telegram_delivery_at: datetime | None = None
         self.last_completed_candle_at: datetime | None = None
         self.last_strategy_invocation_at: datetime | None = None
         self.last_strategy_error: str | None = None
@@ -117,7 +121,10 @@ class MarketRuntime:
         )
         self.worker = asyncio.create_task(self._consume(), name="market-candle-persistence")
         await self.streamer.start()
-        self.alert_worker = asyncio.create_task(alert_retry_loop(), name="telegram-alert-retry")
+        self.alert_worker = asyncio.create_task(
+            alert_retry_loop(on_result=self._record_alert_result),
+            name="telegram-alert-retry",
+        )
 
         # Keep the HTTP process available for diagnostics even if Upstox is
         # temporarily refusing the WebSocket. The SDK owns reconnect attempts;
@@ -134,6 +141,14 @@ class MarketRuntime:
             return
 
         logger.info("Market ingestion connected for %d resolved instruments", self.resolved_count)
+
+    def _record_alert_result(self, result: str) -> None:
+        self.telegram_delivery_attempts += 1
+        self.last_telegram_delivery_at = datetime.now(timezone.utc)
+        if result == "sent":
+            self.telegram_deliveries_sent += 1
+        else:
+            self.telegram_delivery_failures += 1
 
     async def _consume(self) -> None:
         while True:
@@ -189,6 +204,10 @@ class MarketRuntime:
             "strategy_invocations": self.strategy_invocations,
             "signals_created": self.signals_created,
             "strategy_failures": self.strategy_failures,
+            "telegram_delivery_attempts": self.telegram_delivery_attempts,
+            "telegram_deliveries_sent": self.telegram_deliveries_sent,
+            "telegram_delivery_failures": self.telegram_delivery_failures,
+            "last_telegram_delivery_utc": self.last_telegram_delivery_at.isoformat() if self.last_telegram_delivery_at else None,
             "last_completed_candle_utc": self.last_completed_candle_at.isoformat() if self.last_completed_candle_at else None,
             "last_strategy_invocation_utc": self.last_strategy_invocation_at.isoformat() if self.last_strategy_invocation_at else None,
             "last_strategy_error": self.last_strategy_error,
