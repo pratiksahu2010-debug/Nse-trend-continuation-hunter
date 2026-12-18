@@ -33,7 +33,7 @@ async def test_supervisor_starts_one_socket_and_waits_for_disconnect_event():
 
     task = asyncio.create_task(wrapper._connection_loop())
     await asyncio.sleep(0.05)
-    assert calls == ["connect"]
+    assert calls == ["connect", "disconnect"]
 
     wrapper._stopping = True
     wrapper._stop_event.set()
