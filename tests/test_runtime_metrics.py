@@ -17,6 +17,8 @@ def test_processing_health_starts_with_zeroed_counters():
         "queue_drops": 0,
         "persistence_failures": 0,
         "last_persistence_error": None,
+        "ingestion_failures": 0,
+        "last_ingestion_error": None,
         "market_worker_running": False,
         "telegram_worker_running": False,
         "queue_depth": 0,
@@ -42,6 +44,8 @@ def test_processing_health_reports_runtime_counters():
     runtime.queue_drops = 1
     runtime.persistence_failures = 2
     runtime.last_persistence_error = "TimeoutError"
+    runtime.ingestion_failures = 1
+    runtime.last_ingestion_error = "ValueError"
     runtime.processed_minute_updates = 11
     runtime.completed_5m_candles = 2
     runtime.strategy_invocations = 2
@@ -59,6 +63,8 @@ def test_processing_health_reports_runtime_counters():
     assert health["queue_drops"] == 1
     assert health["persistence_failures"] == 2
     assert health["last_persistence_error"] == "TimeoutError"
+    assert health["ingestion_failures"] == 1
+    assert health["last_ingestion_error"] == "ValueError"
     assert health["processed_minute_updates"] == 11
     assert health["completed_5m_candles"] == 2
     assert health["strategy_invocations"] == 2
@@ -155,5 +161,6 @@ async def test_runtime_counts_persistence_failure_and_keeps_worker_alive(monkeyp
     health = runtime.processing_health()
     assert health["persistence_failures"] == 1
     assert health["last_persistence_error"] == "TimeoutError"
+    assert health["ingestion_failures"] == 0
     assert health["completed_5m_candles"] == 0
     assert health["strategy_invocations"] == 0
