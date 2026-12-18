@@ -84,6 +84,27 @@ async def insert_candle(candle):
         )
 
 
+async def insert_candles(candles):
+    """Persist one instrument's warm-up history in a single batched DB operation."""
+    rows = [
+        (
+            candle.instrument_key, candle.start, candle.open, candle.high,
+            candle.low, candle.close, candle.volume,
+        )
+        for candle in candles
+    ]
+    if not rows:
+        return
+    async with pool.acquire() as connection:
+        await connection.executemany(
+            """INSERT INTO nse_trend_continuation_hunter.candles
+            (instrument_key,candle_start,open,high,low,close,volume)
+            VALUES($1,$2,$3,$4,$5,$6,$7)
+            ON CONFLICT(instrument_key,candle_start) DO NOTHING""",
+            rows,
+        )
+
+
 async def recent_candles(key, limit=180):
     async with pool.acquire() as connection:
         rows = await connection.fetch(
