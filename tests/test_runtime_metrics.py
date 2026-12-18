@@ -6,6 +6,13 @@ def test_processing_health_starts_with_zeroed_counters():
 
     assert runtime.processing_health() == {
         "received_minute_updates": 0,
+        "discarded_minute_updates": 0,
+        "queue_drops": 0,
+        "persistence_failures": 0,
+        "last_persistence_error": None,
+        "market_worker_running": False,
+        "telegram_worker_running": False,
+        "queue_depth": 0,
         "processed_minute_updates": 0,
         "completed_5m_candles": 0,
         "strategy_invocations": 0,
@@ -94,4 +101,5 @@ async def test_runtime_consumer_counts_updates_candles_evaluations_and_signals(m
     assert health["strategy_invocations"] == 1
     assert health["signals_created"] == 1
     assert health["strategy_failures"] == 0
+    assert health["persistence_failures"] == 0
     assert health["last_completed_candle_utc"] == candle.start.isoformat()
