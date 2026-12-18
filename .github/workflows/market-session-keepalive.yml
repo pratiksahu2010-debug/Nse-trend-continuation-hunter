@@ -25,7 +25,7 @@ jobs:
         run: |
           set -euo pipefail
           hour_minute="$(date -u +%H%M)"
-          if [[ "${GITHUB_EVENT_NAME}" == "schedule" ]] && { (( 10#${hour_minute} < 0200 )) || (( 10#${hour_minute} > 1005 )); }; then
+          if [[ "${GITHUB_EVENT_NAME}" == "schedule" ]] && { (( 10#${hour_minute} < 200 )) || (( 10#${hour_minute} > 1005 )); }; then
             echo "Outside NSE pre-market/market window; skipping."
             exit 0
           fi
