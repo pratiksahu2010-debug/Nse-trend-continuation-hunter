@@ -35,6 +35,8 @@ class MarketRuntime:
         self.queue_drops = 0
         self.persistence_failures = 0
         self.last_persistence_error: str | None = None
+        self.ingestion_failures = 0
+        self.last_ingestion_error: str | None = None
         self.processed_minute_updates = 0
         self.completed_5m_candles = 0
         self.strategy_invocations = 0
@@ -167,7 +169,14 @@ class MarketRuntime:
                 self.last_tick_at[key] = datetime.now(timezone.utc)
                 self.processed_minute_updates += 1
                 for candle in self.builder.on_minute(minute):
-                    await insert_candle(candle)
+                    try:
+                        await insert_candle(candle)
+                    except Exception as exc:
+                        self.persistence_failures += 1
+                        self.last_persistence_error = type(exc).__name__
+                        logger.exception("Failed to persist closed 5m candle for %s", key)
+                        self.builder.reset(key)
+                        continue
                     self.completed_5m_candles += 1
                     self.last_completed_candle_at = candle.start
                     logger.info("Persisted closed 5m candle %s %s", key, candle.start.isoformat())
@@ -182,9 +191,9 @@ class MarketRuntime:
                         self.last_strategy_error = type(exc).__name__
                         logger.exception("Strategy evaluation failed for %s at %s", key, candle.start.isoformat())
             except Exception as exc:
-                self.persistence_failures += 1
-                self.last_persistence_error = type(exc).__name__
-                logger.exception("Failed to process/persist market data for %s", key)
+                self.ingestion_failures += 1
+                self.last_ingestion_error = type(exc).__name__
+                logger.exception("Failed to process market data for %s", key)
                 self.builder.reset(key)
             finally:
                 self.queue.task_done()
@@ -212,6 +221,8 @@ class MarketRuntime:
             "queue_drops": self.queue_drops,
             "persistence_failures": self.persistence_failures,
             "last_persistence_error": self.last_persistence_error,
+            "ingestion_failures": self.ingestion_failures,
+            "last_ingestion_error": self.last_ingestion_error,
             "market_worker_running": bool(self.worker and not self.worker.done()),
             "telegram_worker_running": bool(self.alert_worker and not self.alert_worker.done()),
             "queue_depth": self.queue.qsize(),
