@@ -11,6 +11,10 @@ def test_processing_health_starts_with_zeroed_counters():
         "strategy_invocations": 0,
         "signals_created": 0,
         "strategy_failures": 0,
+        "telegram_delivery_attempts": 0,
+        "telegram_deliveries_sent": 0,
+        "telegram_delivery_failures": 0,
+        "last_telegram_delivery_utc": None,
         "last_completed_candle_utc": None,
         "last_strategy_invocation_utc": None,
         "last_strategy_error": None,
@@ -25,6 +29,9 @@ def test_processing_health_reports_runtime_counters():
     runtime.strategy_invocations = 2
     runtime.signals_created = 1
     runtime.strategy_failures = 1
+    runtime.telegram_delivery_attempts = 3
+    runtime.telegram_deliveries_sent = 2
+    runtime.telegram_delivery_failures = 1
     runtime.last_strategy_error = "ValueError"
 
     health = runtime.processing_health()
@@ -35,4 +42,7 @@ def test_processing_health_reports_runtime_counters():
     assert health["strategy_invocations"] == 2
     assert health["signals_created"] == 1
     assert health["strategy_failures"] == 1
+    assert health["telegram_delivery_attempts"] == 3
+    assert health["telegram_deliveries_sent"] == 2
+    assert health["telegram_delivery_failures"] == 1
     assert health["last_strategy_error"] == "ValueError"
