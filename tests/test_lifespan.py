@@ -23,7 +23,7 @@ async def test_lifespan_binds_http_before_slow_database_initialization(monkeypat
     async def close_database():
         return None
 
-    monkeypatch.setattr(main.settings, "validate_runtime", lambda: None)
+    monkeypatch.setattr(main.settings.__class__, "validate_runtime", lambda self: None)
     monkeypatch.setattr(main, "init_db", slow_init_db)
     monkeypatch.setattr(main.runtime, "start", start_runtime)
     monkeypatch.setattr(main.runtime, "stop", stop_runtime)
