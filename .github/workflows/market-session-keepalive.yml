@@ -36,7 +36,7 @@ jobs:
           echo
           echo "Checking readiness; startup may take a little time after spin-up."
           for attempt in 1 2 3 4 5 6; do
-            health="$(curl --connect-timeout 10 --max-time 20 --fail --silent --show-error "${SERVICE_URL}/health" || true)"
+            health="$(curl --connect-timeout 10 --max-time 10 --fail --silent --show-error "${SERVICE_URL}/health" || true)"
             if [[ -n "${health}" ]]; then
               echo "${health}"
               if HEALTH_JSON="${health}" python -c 'import json,os,sys; d=json.loads(os.environ["HEALTH_JSON"]); sys.exit(0 if d.get("service") == "ready" and d.get("orders_enabled") is False and d.get("signal_only") is True else 1)'; then
@@ -45,7 +45,7 @@ jobs:
               fi
             fi
             echo "Readiness not established (attempt ${attempt}/6); retrying in 20 seconds."
-            sleep 20
+            sleep 10
           done
 
           echo "::error::Render service did not become ready. Inspect /health and Render logs."
