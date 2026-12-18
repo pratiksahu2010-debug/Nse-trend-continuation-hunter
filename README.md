@@ -72,4 +72,4 @@ Scale in production by monitoring per-symbol tick freshness, completed-bar cover
 
 ### December 2026 instrument-master corrections
 
-The first 70-symbol resolver run correctly rejected `ACC` and `LTIM`: NSE discontinued ACC derivatives from August 2025, and NSE changed LTIMindtree's trading symbol from `LTIM` to `LTM` effective February 27, 2026. The watchlist now uses `APOLLOTYRE` as the replacement F&O underlying and `LTM` for the renamed IT company. These names still must resolve against the daily Upstox/NSE instrument master at each startup.
+The watchlist uses `LTM` for the renamed IT company and `COCHINSHIP` as the F&O replacement for ACC. NSE notified that COCHINSHIP F&O contracts would be available from April 1, 2026, subject to the stated eligibility cycle. Both names still must resolve against the daily Upstox/NSE instrument master at each startup.
