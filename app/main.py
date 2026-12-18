@@ -96,12 +96,16 @@ async def ping():
 async def health():
     ingestion = runtime.health() if runtime is not None else _not_started_ingestion()
     database_connected = database.pool is not None
+    market_processing = runtime.processing_health() if runtime is not None else None
     ready = bool(
         database_connected
         and runtime is not None
         and runtime.started
         and ingestion["websocket_connected"]
         and ingestion["resolved_instruments"] > 0
+        and market_processing
+        and market_processing["market_worker_running"]
+        and market_processing["telegram_worker_running"]
     )
     return {
         "service": "ready" if ready else "not_ready",
@@ -113,7 +117,7 @@ async def health():
         "orders_enabled": False,
         "market_ingestion": ingestion,
         "strategy_engine_enabled": bool(runtime is not None and runtime.started),
-        "market_processing": runtime.processing_health() if runtime is not None else {
+        "market_processing": market_processing if market_processing is not None else {
             "received_minute_updates": 0,
             "discarded_minute_updates": 0,
             "queue_drops": 0,
