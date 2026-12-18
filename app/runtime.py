@@ -166,6 +166,7 @@ class MarketRuntime:
         return {
             "feed_started": self.started,
             "websocket_connected": bool(self.streamer and self.streamer.connected),
+            "upstox_connection_diagnostics": self.streamer.diagnostics() if self.streamer else {"authorization_status": "not_started"},
             "resolved_instruments": self.resolved_count,
             "historical_warmed_instruments": sum(1 for n in self.history_counts.values() if n >= 90),
             "historical_candle_counts": self.history_counts,
