@@ -33,11 +33,11 @@ class MarketRuntime:
         self.received_minute_updates = 0
         self.processed_minute_updates = 0
         self.completed_5m_candles = 0
-        self.strategy_evaluations = 0
+        self.strategy_invocations = 0
         self.signals_created = 0
         self.strategy_failures = 0
         self.last_completed_candle_at: datetime | None = None
-        self.last_strategy_evaluation_at: datetime | None = None
+        self.last_strategy_invocation_at: datetime | None = None
         self.last_strategy_error: str | None = None
         self.resolved_count = 0
         self.history_counts: dict[str, int] = {}
@@ -150,10 +150,10 @@ class MarketRuntime:
                     self.last_completed_candle_at = candle.start
                     logger.info("Persisted closed 5m candle %s %s", key, candle.start.isoformat())
                     try:
-                        self.strategy_evaluations += 1
+                        self.strategy_invocations += 1
                         created = await process_closed_candle(key, self.symbol_by_key.get(key, key), candle)
                         self.signals_created += created
-                        self.last_strategy_evaluation_at = datetime.now(timezone.utc)
+                        self.last_strategy_invocation_at = datetime.now(timezone.utc)
                         self.last_strategy_error = None
                     except Exception as exc:
                         self.strategy_failures += 1
@@ -186,11 +186,11 @@ class MarketRuntime:
             "received_minute_updates": self.received_minute_updates,
             "processed_minute_updates": self.processed_minute_updates,
             "completed_5m_candles": self.completed_5m_candles,
-            "strategy_evaluations": self.strategy_evaluations,
+            "strategy_invocations": self.strategy_invocations,
             "signals_created": self.signals_created,
             "strategy_failures": self.strategy_failures,
             "last_completed_candle_utc": self.last_completed_candle_at.isoformat() if self.last_completed_candle_at else None,
-            "last_strategy_evaluation_utc": self.last_strategy_evaluation_at.isoformat() if self.last_strategy_evaluation_at else None,
+            "last_strategy_invocation_utc": self.last_strategy_invocation_at.isoformat() if self.last_strategy_invocation_at else None,
             "last_strategy_error": self.last_strategy_error,
         }
 
