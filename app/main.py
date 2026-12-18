@@ -25,7 +25,7 @@ def _build_runtime():
 async def _initialize_runtime() -> None:
     global runtime, startup_error
     try:
-        runtime = _build_runtime()
+        runtime = await asyncio.to_thread(_build_runtime)
         runtime.initializing = True
         runtime.startup_error = None
         await init_db()

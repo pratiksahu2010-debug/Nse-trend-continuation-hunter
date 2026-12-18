@@ -1,4 +1,6 @@
 import asyncio
+import threading
+import time
 
 import pytest
 
@@ -77,3 +79,37 @@ def test_root_supports_head_health_probe():
         route.path == "/" and "HEAD" in route.methods
         for route in main.app.routes
     )
+
+
+@pytest.mark.asyncio
+async def test_runtime_import_runs_off_event_loop(monkeypatch):
+    runtime = FakeRuntime()
+    build_finished = threading.Event()
+
+    def slow_build_runtime():
+        time.sleep(0.25)
+        build_finished.set()
+        return runtime
+
+    async def init_database():
+        return None
+
+    async def close_database():
+        return None
+
+    monkeypatch.setattr(main.settings.__class__, "validate_runtime", lambda self: None)
+    monkeypatch.setattr(main, "_build_runtime", slow_build_runtime)
+    monkeypatch.setattr(main, "init_db", init_database)
+    monkeypatch.setattr(main, "close_db", close_database)
+
+    async with main.lifespan(main.app):
+        await asyncio.sleep(0.01)
+        assert not build_finished.is_set()
+        await asyncio.wait_for(asyncio.to_thread(build_finished.wait), timeout=1)
+        for _ in range(10):
+            if runtime.start_calls:
+                break
+            await asyncio.sleep(0)
+
+    assert runtime.start_calls == 1
+    assert runtime.stop_calls == 1
