@@ -80,7 +80,7 @@ async def test_fresh_completed_candle_runs_enabled_modules_and_persists_candidat
 
 @pytest.mark.asyncio
 async def test_gap_in_recent_window_fails_closed_without_signal_creation(monkeypatch):
-    stamp = datetime(2026, 12, 17, 4, 25, tzinfo=timezone.utc)
+    stamp = datetime(2026, 12, 17, 5, 20, tzinfo=timezone.utc)
     candle = type("ClosedCandle", (), {"start": stamp})()
     rows = _rows(stamp)
     rows[40]["candle_start"] += timedelta(minutes=5)
@@ -108,7 +108,7 @@ async def test_gap_in_recent_window_fails_closed_without_signal_creation(monkeyp
 
 @pytest.mark.asyncio
 async def test_telegram_outbox_success_and_failure_are_reported(monkeypatch):
-    candidate = _candidate(datetime(2026, 12, 17, 4, 25, tzinfo=timezone.utc))
+    candidate = _candidate(datetime(2026, 12, 17, 5, 20, tzinfo=timezone.utc))
     payload = candidate.payload()
     items = [
         {"signal_id": "sent-id", "payload": payload},
