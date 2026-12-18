@@ -6,6 +6,14 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+# Curated liquid NSE F&O stock universe. The daily NSE/Upstox instrument master
+# remains authoritative: symbols without a current cash instrument and active
+# futures underlying are rejected by the resolver at startup.
+DEFAULT_WATCHLIST_SYMBOLS = (
+    "RELIANCE", "HDFCBANK", "ICICIBANK", "SBIN", "INFY", "TCS", "AXISBANK", "KOTAKBANK", "INDUSINDBK", "BAJFINANCE", "BAJAJFINSV", "SHRIRAMFIN", "CHOLAFIN", "MUTHOOTFIN", "PFC", "RECLTD", "BHARTIARTL", "LT", "ADANIENT", "ADANIPORTS", "ADANIPOWER", "NTPC", "POWERGRID", "ONGC", "COALINDIA", "ITC", "HINDUNILVR", "NESTLEIND", "BRITANNIA", "TATACONSUM", "TITAN", "TRENT", "ASIANPAINT", "ULTRACEMCO", "GRASIM", "MARUTI", "M&M", "TMPV", "BAJAJ-AUTO", "EICHERMOT", "HEROMOTOCO", "TVSMOTOR", "ASHOKLEY", "SUNPHARMA", "DRREDDY", "CIPLA", "DIVISLAB", "APOLLOHOSP", "TATASTEEL", "JSWSTEEL", "HINDALCO", "VEDL", "JINDALSTEL", "BEL", "HAL", "BHEL", "SIEMENS", "ABB", "POLYCAB", "WIPRO", "TECHM", "HCLTECH", "LTIM", "PERSISTENT", "CUMMINSIND", "AMBUJACEM", "ACC", "BHARATFORG", "DLF", "GODREJCP"
+)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -18,7 +26,7 @@ class Settings(BaseSettings):
     upstox_access_token: str = ""
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
-    watchlist_symbols: str = ""
+    watchlist_symbols: str = ",".join(DEFAULT_WATCHLIST_SYMBOLS)
     signal_only: bool = True
     orders_enabled: bool = False
     timezone: str = "Asia/Kolkata"
@@ -27,7 +35,7 @@ class Settings(BaseSettings):
     enable_module_b: bool = True
     feed_stale_seconds: int = Field(default=45, ge=10, le=300)
     cooldown_minutes: int = Field(default=30, ge=5, le=240)
-    max_symbols: int = Field(default=60, ge=1, le=100)
+    max_symbols: int = Field(default=70, ge=1, le=100)
 
     @property
     def symbols(self) -> list[str]:
