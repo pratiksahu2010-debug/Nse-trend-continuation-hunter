@@ -7,39 +7,53 @@ from fastapi import FastAPI
 import app.database as database
 from app.config import settings
 from app.database import init_db, close_db
-from app.runtime import MarketRuntime
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
-runtime = MarketRuntime()
+
+# Keep the module import lightweight. The SDK/runtime import happens only
+# after the HTTP listener is allowed to start.
+runtime = None
+startup_error: str | None = None
+
+
+def _build_runtime():
+    from app.runtime import MarketRuntime
+    return MarketRuntime()
 
 
 async def _initialize_runtime() -> None:
-    """Initialize data-plane dependencies without blocking the HTTP listener."""
-    runtime.initializing = True
-    runtime.startup_error = None
+    global runtime, startup_error
     try:
+        runtime = _build_runtime()
+        runtime.initializing = True
+        runtime.startup_error = None
         await init_db()
         await runtime.start()
     except asyncio.CancelledError:
         raise
     except Exception as exc:
-        runtime.startup_error = type(exc).__name__
+        startup_error = type(exc).__name__
+        if runtime is not None:
+            runtime.startup_error = startup_error
         logger.exception("Background market runtime initialization failed; service remains live but not ready")
     finally:
-        runtime.initializing = False
+        if runtime is not None:
+            runtime.initializing = False
 
 
 @asynccontextmanager
 async def lifespan(app):
+    global runtime, startup_error
     settings.validate_runtime()
+    runtime = None
+    startup_error = None
     startup_task = asyncio.create_task(
         _initialize_runtime(), name="market-runtime-initialization"
     )
     try:
-        # Yield immediately so Uvicorn can bind the Render port. Database
-        # setup, instrument resolution and historical warm-up happen in the
-        # background; /health stays not_ready until they actually succeed.
+        # Yield immediately. Importing the SDK, connecting to Neon, resolving
+        # instruments and warming history all happen after Uvicorn can bind.
         yield
     finally:
         startup_task.cancel()
@@ -47,11 +61,29 @@ async def lifespan(app):
             await startup_task
         except asyncio.CancelledError:
             pass
-        await runtime.stop()
+        if runtime is not None:
+            await runtime.stop()
         await close_db()
 
 
-app = FastAPI(title="NSE Trend Continuation Hunter", version="0.5.0", lifespan=lifespan)
+app = FastAPI(title="NSE Trend Continuation Hunter", version="0.5.1", lifespan=lifespan)
+
+
+def _not_started_ingestion() -> dict:
+    return {
+        "feed_started": False,
+        "initializing": True,
+        "startup_error": startup_error,
+        "websocket_connected": False,
+        "upstox_connection_diagnostics": {"authorization_status": "not_started"},
+        "resolved_instruments": 0,
+        "historical_warmed_instruments": 0,
+        "historical_candle_counts": {},
+        "unresolved_symbols": [],
+        "fresh_instruments": 0,
+        "queued_ticks": 0,
+        "last_tick_utc": None,
+    }
 
 
 @app.get("/ping")
@@ -62,10 +94,11 @@ async def ping():
 
 @app.get("/health")
 async def health():
-    ingestion = runtime.health()
+    ingestion = runtime.health() if runtime is not None else _not_started_ingestion()
     database_connected = database.pool is not None
     ready = bool(
         database_connected
+        and runtime is not None
         and runtime.started
         and ingestion["websocket_connected"]
         and ingestion["resolved_instruments"] > 0
@@ -79,11 +112,11 @@ async def health():
         "signal_only": True,
         "orders_enabled": False,
         "market_ingestion": ingestion,
-        "strategy_engine_enabled": runtime.started,
+        "strategy_engine_enabled": bool(runtime is not None and runtime.started),
         "telegram_alerts_enabled": bool(settings.telegram_bot_token and settings.telegram_chat_id),
     }
 
 
 @app.get("/")
 async def root():
-    return {"service": "NSE Trend Continuation Hunter", "version": "0.5.0"}
+    return {"service": "NSE Trend Continuation Hunter", "version": "0.5.1"}
