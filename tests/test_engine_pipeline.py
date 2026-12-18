@@ -4,6 +4,8 @@ import pytest
 
 from app import engine
 from app.strategy import Candidate
+from app.streamer import UpstoxMarketStreamer
+from app.upstox_feed import ClosedFiveMinuteBuilder
 
 
 def _rows(end):
@@ -143,3 +145,71 @@ async def test_telegram_outbox_success_and_failure_are_reported(monkeypatch):
     assert marked_sent == ["sent-id"]
     assert marked_failed == ["failed-id"]
     assert outcomes == ["sent", "failed"]
+
+
+@pytest.mark.asyncio
+async def test_upstox_v3_message_to_closed_candle_to_signal_persistence(monkeypatch):
+    instrument = "NSE_EQ|RELIANCE"
+    builder = ClosedFiveMinuteBuilder()
+    closed = []
+
+    def on_minute(key, minute):
+        closed.extend(builder.on_minute(minute))
+
+    streamer = UpstoxMarketStreamer("test-token", [instrument], on_minute)
+    base = datetime(2026, 12, 17, 5, 20, tzinfo=timezone.utc)  # 10:50 IST
+    for offset in range(6):
+        stamp = base + timedelta(minutes=offset)
+        row = {
+            "interval": "I1",
+            "ts": int(stamp.timestamp() * 1000),
+            "open": 100 + offset,
+            "high": 102 + offset,
+            "low": 99 + offset,
+            "close": 101 + offset,
+            "vol": 1000 + offset,
+        }
+        streamer._on_message({
+            "feeds": {
+                instrument: {
+                    "fullFeed": {
+                        "marketFF": {
+                            "marketOHLC": {"ohlc": [row]}
+                        }
+                    }
+                }
+            }
+        })
+
+    assert len(closed) == 1
+    candle = closed[0]
+    assert candle.start == base
+    assert candle.open == 100
+    assert candle.close == 105
+    assert candle.volume == sum(1000 + n for n in range(5))
+
+    rows = _rows(candle.start)
+    persisted = []
+
+    async def recent(_instrument, limit):
+        return rows
+
+    async def insert(candidate, instrument_key):
+        persisted.append((candidate, instrument_key))
+        return "signal-v3-pipeline"
+
+    monkeypatch.setattr(engine, "_inside_signal_window", lambda _: True)
+    monkeypatch.setattr(engine, "_fresh_closed_candle", lambda _: True)
+    monkeypatch.setattr(engine, "recent_candles", recent)
+    monkeypatch.setattr(engine, "insert_signal", insert)
+    monkeypatch.setattr(engine.settings, "enable_module_a", True)
+    monkeypatch.setattr(engine.settings, "enable_module_b", False)
+    monkeypatch.setattr(engine.settings, "min_score", 75)
+    monkeypatch.setattr(engine, "evaluate", lambda frame, symbol, score: [_candidate(candle.start)])
+    monkeypatch.setattr(engine, "evaluate_consolidation", lambda frame, symbol, score: [])
+
+    created = await engine.process_closed_candle(instrument, "RELIANCE", candle)
+
+    assert created == 1
+    assert persisted[0][1] == instrument
+    assert persisted[0][0].candle_time == candle.start
