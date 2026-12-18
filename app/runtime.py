@@ -6,7 +6,7 @@ import threading
 from datetime import datetime, timezone
 
 from app.config import settings
-from app.database import insert_candle
+from app.database import insert_candle, insert_candles
 from app.engine import alert_retry_loop, process_closed_candle
 from app.instruments import resolve_symbols
 from app.history import warmup_history
@@ -58,7 +58,10 @@ class MarketRuntime:
         self.symbol_by_key = {key: symbol for symbol, key in resolved.items()}
 
         self.history_counts = await warmup_history(
-            settings.upstox_access_token, list(resolved.values()), insert_candle
+            settings.upstox_access_token,
+            list(resolved.values()),
+            insert_candle,
+            persist_many=insert_candles,
         )
         insufficient = {
             key: count for key, count in self.history_counts.items() if count < 90
