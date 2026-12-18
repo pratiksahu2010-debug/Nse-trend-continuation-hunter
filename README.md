@@ -11,7 +11,7 @@ Independent NSE F&O signal-only project. It does not share code or strategy stat
 Both modules share a dynamic 100-point quality score. EMA trend, VWAP and DI alignment are mandatory; ADX strength/slope, RVOL, candle-body quality, 15-minute context and EMA extension contribute variable points. The default 75-point threshold now filters weaker qualifying setups rather than every gated setup receiving a high fixed base score.
 
 ## Runtime
-Python 3.11, FastAPI, Neon PostgreSQL, Upstox Python SDK V3 dependency, Telegram Bot API. Order placement is deliberately absent. SIGNAL_ONLY must be true and ORDERS_ENABLED false.
+Python 3.11, FastAPI, Neon PostgreSQL, Upstox Python SDK V3 dependency, Telegram Bot API. Order placement is deliberately absent. SIGNAL_ONLY must be true and ORDERS_ENABLED false. The HTTP listener starts immediately; database setup, instrument resolution and historical warm-up run in the background. `/ping` remains available for liveness while `/health` stays `not_ready` until the database and live feed are ready.
 
 ## Render Free warning
 Render Free can spin down and does not guarantee continuous WebSocket uptime. This configuration is for deployment smoke tests and development, not reliable live intraday feed coverage. Use an always-on instance for dependable market-hours streaming. /ping is health-only and never triggers a scan.

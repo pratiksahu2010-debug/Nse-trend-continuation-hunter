@@ -34,6 +34,8 @@ class MarketRuntime:
         self.history_counts: dict[str, int] = {}
         self.unresolved: list[str] = []
         self.started = False
+        self.initializing = False
+        self.startup_error: str | None = None
 
     async def start(self) -> None:
         if not (settings.database_url and settings.upstox_access_token and settings.symbols):
@@ -165,6 +167,8 @@ class MarketRuntime:
         )
         return {
             "feed_started": self.started,
+            "initializing": self.initializing,
+            "startup_error": self.startup_error,
             "websocket_connected": bool(self.streamer and self.streamer.connected),
             "upstox_connection_diagnostics": self.streamer.diagnostics() if self.streamer else {"authorization_status": "not_started"},
             "resolved_instruments": self.resolved_count,
