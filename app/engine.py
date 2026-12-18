@@ -90,7 +90,7 @@ async def process_closed_candle(instrument_key: str, symbol: str, candle) -> int
     return created
 
 
-async def deliver_pending_alerts() -> int:
+async def deliver_pending_alerts(on_result=None) -> int:
     if not (settings.telegram_bot_token and settings.telegram_chat_id):
         return 0
     sent = 0
@@ -102,18 +102,24 @@ async def deliver_pending_alerts() -> int:
             if await notify(candidate, item["signal_id"]):
                 await mark_alert_sent(item["signal_id"])
                 sent += 1
+                if on_result:
+                    on_result("sent")
             else:
                 await mark_alert_failed(item["signal_id"], "Telegram API returned ok=false")
+                if on_result:
+                    on_result("failed")
         except Exception as exc:
             logger.exception("Telegram delivery failed for signal %s", item["signal_id"])
             await mark_alert_failed(item["signal_id"], exc)
+            if on_result:
+                on_result("failed")
     return sent
 
 
-async def alert_retry_loop():
+async def alert_retry_loop(on_result=None):
     while True:
         try:
-            await deliver_pending_alerts()
+            await deliver_pending_alerts(on_result=on_result)
         except Exception:
             logger.exception("Telegram outbox worker failed; will retry")
         await asyncio.sleep(5)

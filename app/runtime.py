@@ -30,6 +30,19 @@ class MarketRuntime:
         self._tick_seq: dict[str, int] = {}
         self._drop_before: dict[str, int] = {}
         self._seq_lock = threading.Lock()
+        self.received_minute_updates = 0
+        self.processed_minute_updates = 0
+        self.completed_5m_candles = 0
+        self.strategy_invocations = 0
+        self.signals_created = 0
+        self.strategy_failures = 0
+        self.telegram_delivery_attempts = 0
+        self.telegram_deliveries_sent = 0
+        self.telegram_delivery_failures = 0
+        self.last_telegram_delivery_at: datetime | None = None
+        self.last_completed_candle_at: datetime | None = None
+        self.last_strategy_invocation_at: datetime | None = None
+        self.last_strategy_error: str | None = None
         self.resolved_count = 0
         self.history_counts: dict[str, int] = {}
         self.unresolved: list[str] = []
@@ -88,6 +101,7 @@ class MarketRuntime:
             with self._seq_lock:
                 seq = self._tick_seq.get(key, 0) + 1
                 self._tick_seq[key] = seq
+                self.received_minute_updates += 1
 
             def put():
                 try:
@@ -107,7 +121,10 @@ class MarketRuntime:
         )
         self.worker = asyncio.create_task(self._consume(), name="market-candle-persistence")
         await self.streamer.start()
-        self.alert_worker = asyncio.create_task(alert_retry_loop(), name="telegram-alert-retry")
+        self.alert_worker = asyncio.create_task(
+            alert_retry_loop(on_result=self._record_alert_result),
+            name="telegram-alert-retry",
+        )
 
         # Keep the HTTP process available for diagnostics even if Upstox is
         # temporarily refusing the WebSocket. The SDK owns reconnect attempts;
@@ -125,6 +142,14 @@ class MarketRuntime:
 
         logger.info("Market ingestion connected for %d resolved instruments", self.resolved_count)
 
+    def _record_alert_result(self, result: str) -> None:
+        self.telegram_delivery_attempts += 1
+        self.last_telegram_delivery_at = datetime.now(timezone.utc)
+        if result == "sent":
+            self.telegram_deliveries_sent += 1
+        else:
+            self.telegram_delivery_failures += 1
+
     async def _consume(self) -> None:
         while True:
             key, minute, seq = await self.queue.get()
@@ -133,12 +158,21 @@ class MarketRuntime:
                     self.builder.reset(key)
                     continue
                 self.last_tick_at[key] = datetime.now(timezone.utc)
+                self.processed_minute_updates += 1
                 for candle in self.builder.on_minute(minute):
                     await insert_candle(candle)
+                    self.completed_5m_candles += 1
+                    self.last_completed_candle_at = candle.start
                     logger.info("Persisted closed 5m candle %s %s", key, candle.start.isoformat())
                     try:
-                        await process_closed_candle(key, self.symbol_by_key.get(key, key), candle)
-                    except Exception:
+                        self.strategy_invocations += 1
+                        created = await process_closed_candle(key, self.symbol_by_key.get(key, key), candle)
+                        self.signals_created += created
+                        self.last_strategy_invocation_at = datetime.now(timezone.utc)
+                        self.last_strategy_error = None
+                    except Exception as exc:
+                        self.strategy_failures += 1
+                        self.last_strategy_error = type(exc).__name__
                         logger.exception("Strategy evaluation failed for %s at %s", key, candle.start.isoformat())
             except Exception:
                 logger.exception("Failed to process/persist market data for %s", key)
@@ -161,6 +195,23 @@ class MarketRuntime:
                     except asyncio.CancelledError:
                         pass
             self.started = False
+
+    def processing_health(self) -> dict:
+        return {
+            "received_minute_updates": self.received_minute_updates,
+            "processed_minute_updates": self.processed_minute_updates,
+            "completed_5m_candles": self.completed_5m_candles,
+            "strategy_invocations": self.strategy_invocations,
+            "signals_created": self.signals_created,
+            "strategy_failures": self.strategy_failures,
+            "telegram_delivery_attempts": self.telegram_delivery_attempts,
+            "telegram_deliveries_sent": self.telegram_deliveries_sent,
+            "telegram_delivery_failures": self.telegram_delivery_failures,
+            "last_telegram_delivery_utc": self.last_telegram_delivery_at.isoformat() if self.last_telegram_delivery_at else None,
+            "last_completed_candle_utc": self.last_completed_candle_at.isoformat() if self.last_completed_candle_at else None,
+            "last_strategy_invocation_utc": self.last_strategy_invocation_at.isoformat() if self.last_strategy_invocation_at else None,
+            "last_strategy_error": self.last_strategy_error,
+        }
 
     def health(self) -> dict:
         now = datetime.now(timezone.utc)
