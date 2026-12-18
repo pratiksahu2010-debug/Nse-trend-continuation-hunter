@@ -7,20 +7,21 @@ from app.strategy import Candidate
 
 
 def _rows(end):
-    # 90 contiguous completed 5m bars, within a single regular NSE session.
-    start = end - timedelta(minutes=5 * 89)
-    rows = []
-    for i in range(90):
-        stamp = start + timedelta(minutes=5 * i)
-        rows.append({
-            "candle_start": stamp,
-            "open": 100.0,
-            "high": 102.0,
-            "low": 99.0,
-            "close": 101.0,
-            "volume": 1000,
-        })
-    return rows
+    # 70 bars on the prior NSE session plus 20 bars on the current session.
+    previous_day = end.date() - timedelta(days=1)
+    prior_start = datetime.combine(previous_day, datetime.min.time(), tzinfo=timezone.utc) + timedelta(hours=3, minutes=45)
+    current_start = datetime.combine(end.date(), datetime.min.time(), tzinfo=timezone.utc) + timedelta(hours=3, minutes=45)
+    stamps = [prior_start + timedelta(minutes=5 * i) for i in range(70)]
+    stamps.extend(current_start + timedelta(minutes=5 * i) for i in range(20))
+    assert stamps[-1] == end
+    return [{
+        "candle_start": stamp,
+        "open": 100.0,
+        "high": 102.0,
+        "low": 99.0,
+        "close": 101.0,
+        "volume": 1000,
+    } for stamp in stamps]
 
 
 def _candidate(stamp):
@@ -46,7 +47,7 @@ def _candidate(stamp):
 
 @pytest.mark.asyncio
 async def test_fresh_completed_candle_runs_enabled_modules_and_persists_candidates(monkeypatch):
-    stamp = datetime(2026, 12, 17, 4, 25, tzinfo=timezone.utc)
+    stamp = datetime(2026, 12, 17, 5, 20, tzinfo=timezone.utc)
     candle = type("ClosedCandle", (), {"start": stamp})()
     rows = _rows(stamp)
     persisted = []
