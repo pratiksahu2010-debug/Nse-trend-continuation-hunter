@@ -113,6 +113,17 @@ async def health():
         "orders_enabled": False,
         "market_ingestion": ingestion,
         "strategy_engine_enabled": bool(runtime is not None and runtime.started),
+        "market_processing": runtime.processing_health() if runtime is not None else {
+            "received_minute_updates": 0,
+            "processed_minute_updates": 0,
+            "completed_5m_candles": 0,
+            "strategy_evaluations": 0,
+            "signals_created": 0,
+            "strategy_failures": 0,
+            "last_completed_candle_utc": None,
+            "last_strategy_evaluation_utc": None,
+            "last_strategy_error": None,
+        },
         "telegram_alerts_enabled": bool(settings.telegram_bot_token and settings.telegram_chat_id),
     }
 
