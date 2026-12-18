@@ -2,9 +2,9 @@ name: NSE market-session keepalive
 
 on:
   schedule:
-    # 09:00-15:35 IST, weekdays. Five-minute cadence reduces Free web-service
-    # idle spin-down risk; GitHub scheduled runs can still be delayed.
-    - cron: "*/5 3-10 * * 1-5"
+    # 07:30-15:30 IST, weekdays. Ten-minute cadence stays below Render's
+    # 15-minute idle threshold; scheduled runs can still be delayed.
+    - cron: "*/10 2-10 * * 1-5"
   workflow_dispatch:
 
 permissions:
@@ -25,7 +25,7 @@ jobs:
         run: |
           set -euo pipefail
           hour_minute="$(date -u +%H%M)"
-          if [[ "${GITHUB_EVENT_NAME}" == "schedule" ]] && { (( 10#${hour_minute} < 0330 )) || (( 10#${hour_minute} > 1005 )); }; then
+          if [[ "${GITHUB_EVENT_NAME}" == "schedule" ]] && { (( 10#${hour_minute} < 0200 )) || (( 10#${hour_minute} > 1005 )); }; then
             echo "Outside NSE pre-market/market window; skipping."
             exit 0
           fi
