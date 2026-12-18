@@ -1,4 +1,4 @@
-from app.runtime import MarketRuntime
+import asyncio\nfrom datetime import datetime, timezone\nfrom types import SimpleNamespace\n\nimport pytest\n\nimport app.runtime as runtime_module\nfrom app.runtime import MarketRuntime
 
 
 def test_processing_health_starts_with_zeroed_counters():
@@ -46,3 +46,52 @@ def test_processing_health_reports_runtime_counters():
     assert health["telegram_deliveries_sent"] == 2
     assert health["telegram_delivery_failures"] == 1
     assert health["last_strategy_error"] == "ValueError"
+
+
+
+@pytest.mark.asyncio
+async def test_runtime_consumer_counts_updates_candles_evaluations_and_signals(monkeypatch):
+    runtime = MarketRuntime()
+    key = "NSE_EQ|RELIANCE"
+    candle = SimpleNamespace(start=datetime(2026, 12, 17, 5, 20, tzinfo=timezone.utc))
+    minute = SimpleNamespace(start=candle.start)
+
+    class OneCandleBuilder:
+        def on_minute(self, _minute):
+            return [candle]
+
+        def reset(self, _key):
+            pass
+
+    runtime.builder = OneCandleBuilder()
+    runtime.symbol_by_key[key] = "RELIANCE"
+
+    async def persist(_candle):
+        return None
+
+    async def evaluate(_key, _symbol, _candle):
+        return 1
+
+    monkeypatch.setattr(runtime_module, "insert_candle", persist)
+    monkeypatch.setattr(runtime_module, "process_closed_candle", evaluate)
+
+    worker = asyncio.create_task(runtime._consume())
+    try:
+        with runtime._seq_lock:
+            runtime._tick_seq[key] = 1
+            runtime.received_minute_updates = 1
+        await runtime.queue.put((key, minute, 1))
+        await asyncio.wait_for(runtime.queue.join(), timeout=1)
+    finally:
+        worker.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await worker
+
+    health = runtime.processing_health()
+    assert health["received_minute_updates"] == 1
+    assert health["processed_minute_updates"] == 1
+    assert health["completed_5m_candles"] == 1
+    assert health["strategy_invocations"] == 1
+    assert health["signals_created"] == 1
+    assert health["strategy_failures"] == 0
+    assert health["last_completed_candle_utc"] == candle.start.isoformat()
