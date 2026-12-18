@@ -27,7 +27,7 @@ Strategy calculations, separate A/B evaluators, indicator calculations, database
 5. Complete chronological walk-forward testing including spread, slippage, latency and option contract costs before relying on signals.
 
 ## Endpoints
-GET /ping is health-only. GET /health reports configuration presence only. No secrets are returned.
+GET /ping is liveness-only. GET /health reports database connectivity, Upstox WebSocket authorization/connection diagnostics, instrument warm-up and readiness. No secrets or authorized socket URLs are returned. HEAD / returns HTTP 200 for platform probes.
 
 
 ## Chronological research backtest

@@ -70,3 +70,10 @@ async def test_runtime_initialization_failure_is_captured_without_crashing_lifes
         assert runtime.initializing is False
 
     assert runtime.stop_calls == 1
+
+
+def test_root_supports_head_health_probe():
+    assert any(
+        route.path == "/" and "HEAD" in route.methods
+        for route in main.app.routes
+    )

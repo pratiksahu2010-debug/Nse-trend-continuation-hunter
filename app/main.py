@@ -2,7 +2,7 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 
 import app.database as database
 from app.config import settings
@@ -120,3 +120,9 @@ async def health():
 @app.get("/")
 async def root():
     return {"service": "NSE Trend Continuation Hunter", "version": "0.5.1"}
+
+
+@app.head("/")
+async def root_head():
+    # Render and generic HTTP probes may issue HEAD before GET.
+    return Response(status_code=200)
